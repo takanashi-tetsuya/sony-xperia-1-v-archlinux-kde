@@ -2,7 +2,14 @@
 # Host tests only. No access to the phone or to a firmware dump.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-for test in src/platform/test.py src/platform/test-radio.py     packages/xperia-audio/test_calibration.py packages/xperia-haptics/rom/test.py     packages/xperia-sony-usb/test_viewfinder.py; do
+tests=(
+    src/platform/test.py
+    src/platform/test-radio.py
+    packages/xperia-audio/test_calibration.py
+    packages/xperia-haptics/rom/test.py
+    packages/xperia-sony-usb/test_viewfinder.py
+)
+for test in "${tests[@]}"; do
     python3 -B "$test"
 done
 (cd packages/pdx234-peripherals && python3 -BS -m unittest test_nfc)

@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Read the official archives without installing, executing or extracting files."""
+from pathlib import Path
+import argparse
+import hashlib
+import subprocess
+import tarfile
+
+BASE = Path(__file__).resolve().parents[1]/'firmware'
+FINGERPRINT = '68B3537F39A313B3E574D06777193F152BDBE6A6'
+
+
+def entries(name):
+    for row in (BASE/name).read_text().splitlines():
+        digest, relative = row.split()
+        yield relative.removeprefix('./'), digest
+
+
+def check_package(archive, expected, keyring):
+    with archive.open('rb') as stream:
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    if digest != expected:
+        raise SystemExit('Unexpected archive digest for ' + archive.name)
+    result = subprocess.run(
+        ['gpgv', '--status-fd=1', '--keyring', keyring, str(archive)+'.sig', archive],
+        text=True, stdout=subprocess.PIPE, check=True)
+    if not any(line.startswith('[GNUPG:] VALIDSIG ' + FINGERPRINT + ' ')
+               for line in result.stdout.splitlines()):
+        raise SystemExit('Unexpected signing key')
+    print('Archive verified:', archive.name)
+
+
+def compare(archive, files):
+    with tarfile.open(archive, 'r:xz') as content:
+        for name, (expected, match) in files.items():
+            item = content.getmember('usr/lib/firmware/' + name)
+            if not item.isfile():
+                raise SystemExit('Expected a regular file: ' + name)
+            with content.extractfile(item) as stream:
+                digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            print(name, 'match' if digest == expected else 'different')
+            if (digest == expected) != match:
+                raise SystemExit('Unexpected comparison for ' + name)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('directory', type=Path)
+    parser.add_argument('--keyring', type=Path, required=True)
+    parser.add_argument('--include-external', action='store_true')
+    args = parser.parse_args()
+    archives = list(entries('arch.sha256'))
+    if args.include_external:
+        archives.extend(entries('arch-external.sha256'))
+    stock = dict(entries('vendor.sha256'))
+    boot = dict(entries('boot-files.sha256'))
+    for name, expected in archives:
+        archive = args.directory.resolve()/name
+        check_package(archive, expected, args.keyring.resolve(strict=True))
+        if name.startswith('linux-firmware-qcom-'):
+            compare(archive, {
+                'qcom/a740_sqe.fw': (stock['firmware/a740_sqe.fw'], True),
+                'qcom/gmu_gen70200.bin': (stock['firmware/gmu_gen70200.bin'], True),
+                'qcom/sm8550/a740_zap.mbn': (stock['firmware/a740_zap.mbn'], False),
+            })
+        if name.startswith('linux-firmware-atheros-'):
+            compare(archive, {key: (boot[key], False) for key in (
+                'ath12k/WCN7850/hw2.0/amss.bin', 'ath12k/WCN7850/hw2.0/m3.bin',
+                'qca/hmtbtfw20.tlv')})
+
+
+if __name__ == '__main__':
+    main()

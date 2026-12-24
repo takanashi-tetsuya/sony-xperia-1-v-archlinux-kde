@@ -2,7 +2,7 @@
 
 An independent, experimental **Arch Linux ARM** port running **KDE Plasma Mobile** on the Sony Xperia 1 V (XQ-DQ72, `pdx234`, Snapdragon 8 Gen 2 / SM8550). The reference phone uses the Taiwanese 67.2.A.3.178 firmware base and a 7.3.7-pdx234-p0 kernel.
 
-**Developer source preview · 2026-12-24** · [Hardware status](STATUS.md) · [Build and test](docs/BUILD.md) · [Local firmware](firmware/README.md) · [Provenance](NOTICE.md)
+**Developer source preview · 2026-12-24** · [Release](https://github.com/takanashi-tetsuya/sony-xperia-1-v-archlinux-kde/releases/tag/v0.1.0-preview.1) · [Hardware status](STATUS.md) · [Build and test](docs/BUILD.md) · [Local firmware](firmware/README.md) · [Provenance](NOTICE.md)
 
 這是 Xperia 1 V 的實驗性移植，收錄核心和設備樹補丁、KDE 整合、硬體服務與測試。可獨立編譯設備樹並離線測試部分元件。完整系統仍需專用韌體、音訊調校、相機模式和本機建置環境。**此版本沒有可刷映像或安裝器。** 請先閱讀[實測狀態](STATUS.md)和[本機韌體說明](firmware/README.md)。
 
@@ -14,7 +14,7 @@ An independent, experimental **Arch Linux ARM** port running **KDE Plasma Mobile
 | Calls | Plasma Dialer with ModemManager and a separate IMS helper. SIM1 outbound and incoming VoLTE calls passed with two-way earpiece audio. Speakerphone still needs work. |
 | Messaging and data | Spacebar SMS send/receive and local mobile data tested. SMS delivery was delayed in some runs. |
 | Device services | Fingerprint unlock, short haptic pulses, ZRAM, RTC handling and slot confirmation tested across different builds. |
-| Power and wireless | Wi-Fi can connect and roam between saved networks. Long suspend, occasional black screens and reconnect failures remain open. |
+| Power and wireless | Wi-Fi can connect and switch between saved networks. Long suspend, occasional black screens and reconnect failures remain open. |
 | Audio | Stereo output and voltage/current monitoring tested under factory protection. The [speaker model](packages/xperia-audio/feedback/README.md) runs offline. |
 
 These results come from multiple lab images. No certification for emergency calls or daily-driver reliability. The repository does not contain a complete system image. Do not flash a DTB as a boot image.

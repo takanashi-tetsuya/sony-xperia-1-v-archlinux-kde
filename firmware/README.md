@@ -35,3 +35,33 @@ python3 -IB firmware/stage.py
 | Distribution firmware | [Arch Linux ARM package pin](arch.sha256). The signed upstream archive is separate from the port. See [linux-firmware WHENCE](https://gitlab.com/kernel-firmware/linux-firmware/-/blob/main/WHENCE) for component terms. Only use appropriate firmware with the intended hardware. |
 
 The 17-file inventory only covers the firmware directory of one build. It excludes modules, the kernel, external Android partitions, userspace libraries and all private test material. Dolby DAP was removed in dev143. No Dolby library is needed for the current speaker EQ.
+
+## Distribution packages and original signatures
+
+The [source preview release](https://github.com/takanashi-tetsuya/sony-xperia-1-v-archlinux-kde/releases/tag/v0.1.0-preview.1) provides unmodified Arch Linux ARM `linux-firmware-qcom` and `linux-firmware-whence` version **20261124-1**, their detached signatures and notices. These are original distribution archives. They have not been repacked or installed as an upgrade on the reference phone. Use the included terms and notices. The binaries covered by LICENSE.qcom are intended for platforms incorporating the vendor's chipsets.
+
+In a directory containing the downloaded archives and signatures, use a pre-existing trusted Arch Linux ARM keyring. The build system signature verified here was `68B3537F39A313B3E574D06777193F152BDBE6A6`.
+
+```sh
+sha256sum -c /path/to/repository/firmware/arch.sha256
+for archive in linux-firmware-{qcom,whence}-20261124-1-any.pkg.tar.xz; do
+    gpgv --keyring /usr/share/pacman/keyrings/archlinuxarm.gpg "$archive.sig" "$archive" || exit 1
+done
+```
+
+The qcom package declares an additional [linux-firmware-atheros dependency](https://mirrors.tuna.tsinghua.edu.cn/archlinuxarm/aarch64/core/). It is not mirrored here. The comparison used [this exact archive](arch-external.sha256). If it is still present on the rolling mirror, retrieve the file and its signature locally using the same verification procedure. Do not substitute a later version when reproducing these results.
+
+| File in the distribution archives | Compared with the Sony build |
+| --- | --- |
+| qcom/a740_sqe.fw and qcom/gmu_gen70200.bin | Exact matches for both hashes in vendor.sha256 |
+| qcom/sm8550/a740_zap.mbn | Different. The Sony input is vendor/firmware/a740_zap.mbn |
+| ath12k/WCN7850/hw2.0/amss.bin and m3.bin | Different. Use the Sony kiwi inputs and the checked board container |
+| qca/hmtbtfw20.tlv | Different. The board also needs the matching hmtnv20.b31 |
+
+Verify the Sony files independently. An archive signature verifies its provenance, not compatibility with this device. Do not install a partial distribution upgrade to obtain these files.
+
+To repeat the archive and member comparisons with Python 3.11+ and gpgv, run the following from the project root. Add `--include-external` only when the separate Atheros archive and signature are in the same directory.
+
+```sh
+tools/check-archives /path/to/downloads --keyring /path/to/trusted/archlinuxarm.gpg
+```
