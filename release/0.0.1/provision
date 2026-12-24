@@ -1,0 +1,58 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: MIT
+# Executed exactly once inside the offline bootstrap, never by the host.
+set -euo pipefail
+export LC_ALL=C PATH=/usr/bin HOME=/root
+umask 022
+[[ $EUID == 0 && $HOSTTYPE == aarch64 && -f /pkgs/filesystem-2025.10.12-1-aarch64.pkg.tar.xz ]]
+[[ ! -e /arch/etc && -d /arch/dev && -d /arch/home && -d /arch/proc ]]
+trap 'echo "Xperia provisioning failed at line $LINENO" >&2' ERR
+cd /pkgs
+sha256sum --strict --quiet -c /packages.sha256
+archives=(./*.pkg.tar.xz)
+[[ ${#archives[@]} == 724 ]]
+mkdir -p /arch/var/lib/pacman/local /arch/var/cache/pacman/pkg
+p=(pacman --root /arch --config /transaction.conf --dbpath /arch/var/lib/pacman --cachedir /pkgs)
+"${p[@]}" -U --noconfirm --noprogressbar "${archives[@]}"
+"${p[@]}" -Q | sort > /installed
+[[ $(< /installed) == "$(< /expected)" ]]
+cd /
+chroot /arch /usr/bin/bash -eu <<'EOS'
+export PATH=/usr/bin HOME=/root
+systemd-sysusers
+getent passwd plasmalogin >/dev/null
+groupadd -g 1000 xperia
+useradd -m -u 1000 -g xperia -G wheel,audio,video,render -s /bin/bash xperia
+passwd -l root
+install -d -m 750 /etc/sudoers.d
+printf '%%wheel ALL=(ALL:ALL) ALL\n' > /etc/sudoers.d/xperia
+chmod 440 /etc/sudoers.d/xperia
+visudo -c
+install -d -m755 /usr/lib/modules /etc/systemd/logind.conf.d
+printf '[Login]\nHandlePowerKey=ignore\nHandlePowerKeyLongPress=ignore\n' >/etc/systemd/logind.conf.d/80-xperia.conf
+printf '[Greeter]\nPreselectedUser=xperia\nPreselectedSession=plasma-mobile.desktop\n' >/etc/plasmalogin.conf
+printf 'LANG=C.UTF-8\n' >/etc/locale.conf
+printf 'xperia\n' >/etc/hostname
+ln -sfn /usr/share/zoneinfo/Asia/Tokyo /etc/localtime
+ln -sfn /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+printf 'Server = https://mirrors.ustc.edu.cn/archlinuxarm/$arch/$repo\nServer = https://mirrors.tuna.tsinghua.edu.cn/archlinuxarm/$arch/$repo\n' >/etc/pacman.d/mirrorlist
+install -d /etc/modprobe.d
+printf 'blacklist snd_soc_cs35l45_i2c\nblacklist snd_soc_cs35l45\n' >/etc/modprobe.d/00-pdx234-speakers.conf
+install -d /etc/NetworkManager/conf.d
+printf '[connection-xperia]\nmatch-device=type:wifi\nwifi.wake-on-wlan=0\n' >/etc/NetworkManager/conf.d/80-xperia.conf
+systemctl --root=/ enable NetworkManager.service bluetooth.service systemd-timesyncd.service systemd-resolved.service
+systemctl --root=/ mask getty@tty1.service sshd.service sshd.socket
+ldconfig
+systemd-hwdb update
+test -x /usr/bin/startplasmamobile
+test -x /usr/bin/plasmalogin
+test -f /usr/share/wayland-sessions/plasma-mobile.desktop
+test -f /usr/lib/security/pam_kwallet5.so
+test -f /usr/lib/systemd/systemd
+EOS
+pin=$(< /credential)
+[[ $pin =~ ^\$6\$[a-zA-Z0-9./]{16}\$[a-zA-Z0-9./]{86}$ ]]
+printf 'xperia:%s\n' "$pin" | chroot /arch /usr/bin/chpasswd -e
+unset pin
+: >/credential
+printf '0.0.1\n' >/arch/etc/pdx234-ready

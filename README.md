@@ -2,11 +2,15 @@
 
 An independent, experimental **Arch Linux ARM** port running **KDE Plasma Mobile** on the Sony Xperia 1 V (XQ-DQ72, `pdx234`, Snapdragon 8 Gen 2 / SM8550). The reference phone uses the Taiwanese 67.2.A.3.178 firmware base and a 7.3.7-pdx234-p0 kernel.
 
-**Developer source preview · 2026-12-24** · [Release](https://github.com/takanashi-tetsuya/sony-xperia-1-v-archlinux-kde/releases/tag/v0.1.0-preview.1) · [Hardware status](STATUS.md) · [Build and test](docs/BUILD.md) · [Local firmware](firmware/README.md) · [Provenance](NOTICE.md)
+**Experimental desktop installer [0.0.1](release/0.0.1/)** · [Earlier source preview](https://github.com/takanashi-tetsuya/sony-xperia-1-v-archlinux-kde/releases/tag/v0.1.0-preview.1) · [Hardware status](STATUS.md) · [Build and test](docs/BUILD.md) · [Local firmware](firmware/README.md) · [Provenance](NOTICE.md)
 
-這是 Xperia 1 V 的實驗性移植，收錄核心和設備樹補丁、KDE 整合、硬體服務與測試。可獨立編譯設備樹並離線測試部分元件。完整系統仍需專用韌體、音訊調校、相機模式和本機建置環境。**此版本沒有可刷映像或安裝器。** 請先閱讀[實測狀態](STATUS.md)和[本機韌體說明](firmware/README.md)。
+[0.0.1 installation guide / 刷機說明](release/0.0.1/) · [Downloads](https://github.com/takanashi-tetsuya/sony-xperia-1-v-archlinux-kde/releases/tag/0.0.1)
 
-## What works on the reference phone
+**0.0.1 是實驗性桌面安裝版，只供 XQ-DQ72 512 GB TW 67.2.A.3.178。安裝會清除兩槽共用的 userdata。** 執行一次 `./install.sh`，程式會下載系統並從原廠 Android 自動取得九個檔案。無需自行提取。這個刷機包尚未完成實機全新安裝驗證，不含行動通訊、喇叭、指紋或內建相機支援。
+
+**Experimental desktop installation only. Erases shared userdata.** Read the device and B-slot restrictions before starting. No cellular service, speaker output, fingerprint support or internal cameras in the downloadable desktop package. Its first boot still needs device testing.
+
+## Development results on the reference phone (separate from 0.0.1)
 
 | Area | Evidence from development builds |
 | --- | --- |

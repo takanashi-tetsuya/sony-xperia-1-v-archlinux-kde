@@ -1,0 +1,112 @@
+{
+  "inputs": {
+    "bt_firmware/image/hmtbtfw20.tlv": [
+      "1dfc717c7cdef86885451cd9de5b499d407fe784730a006065f6e798cdb0a776",
+      230844
+    ],
+    "bt_firmware/image/hmtnv20.b31": [
+      "05f169f93fb6c265c57af6cef82e2d07f0e5cd548842ece068b9fd160306a3bd",
+      9042
+    ],
+    "etc/wifi/bdwlan.e31": [
+      "9d7e4baa80f163f33d286148e857f1bfec66728e437085bacd0220b628900823",
+      88760
+    ],
+    "etc/wifi/regdb.bin": [
+      "8975ecfab60b2e98dd29f0a9007e8651c55ec20cf23de58a187b9e195a6b2748",
+      24278
+    ],
+    "firmware/a740_sqe.fw": [
+      "96fee336424b139100fc60b5b45a907360e4b3936d7e1d00406b9bd80ca48473",
+      76724
+    ],
+    "firmware/gmu_gen70200.bin": [
+      "1a2a419c39046d3141fc5fed5aa7f971de2db40cc7a1d89693c3e26fad64dd98",
+      66844
+    ],
+    "firmware_mnt/image/kiwi/amss20.bin": [
+      "85f358b6c06f25dc3d40f73563a848ac39707cf5b042f2a77b9b3adce254c786",
+      6135872
+    ],
+    "firmware_mnt/image/kiwi/phy_ucode20.elf": [
+      "8c0a8fdcc831aa344e5bd950cb57c8ffa7f3536996f8081843a525fc4f6c566f",
+      299628
+    ],
+    "firmware/a740_zap.mbn": [
+      "2e053c392b65de3ff2491f4f7e2820374c2df603679a423248074635ec8c6dec",
+      12088
+    ]
+  },
+  "installer": {
+    "sha256": "262ab56ab25fb1a7c8e0c080a0db62ee989a1ccbf400210b4d68dbe5ba64b2d5",
+    "blank": "6d93526485acf98d416bb46938cd661fb328b7559014aab7887ee185ab31c2b6",
+    "slots": [
+      [
+        "firmware/a740_sqe.fw",
+        26711808,
+        76724
+      ],
+      [
+        "firmware/gmu_gen70200.bin",
+        26788544,
+        66844
+      ],
+      [
+        "firmware/a740_zap.mbn",
+        26855392,
+        12088
+      ]
+    ]
+  },
+  "boot": {
+    "sha256": "3a5dec20c96da16506c1e7ec49d2f0d05d661895f009c13170eb61486c5fd27c",
+    "blank": "975190a8183632dda6550224c56731f2c3427806c6930881b485b6bcb7791c88",
+    "slots": [
+      [
+        "firmware_mnt/image/kiwi/amss20.bin",
+        58183680,
+        6135872
+      ],
+      [
+        "firmware_mnt/image/kiwi/phy_ucode20.elf",
+        64438272,
+        299628
+      ],
+      [
+        "bt_firmware/image/hmtbtfw20.tlv",
+        64770048,
+        230844
+      ],
+      [
+        "board",
+        64323584,
+        113324
+      ],
+      [
+        "firmware/a740_sqe.fw",
+        26711808,
+        76724
+      ],
+      [
+        "firmware/gmu_gen70200.bin",
+        26788544,
+        66844
+      ],
+      [
+        "etc/wifi/regdb.bin",
+        64745472,
+        24278
+      ],
+      [
+        "firmware/a740_zap.mbn",
+        26855392,
+        12088
+      ],
+      [
+        "bt_firmware/image/hmtnv20.b31",
+        65003520,
+        9042
+      ]
+    ]
+  }
+}

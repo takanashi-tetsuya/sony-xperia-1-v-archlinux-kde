@@ -1,6 +1,6 @@
 # Building and checking source components
 
-The preview targets Linux hosts. It has three independent entry points. None connects to the phone or writes a partition.
+For the experimental flash package, see the separate [0.0.1 maintainer notes](../release/0.0.1/BUILD.md). The source preview targets Linux hosts. It has three independent entry points. None connects to the phone or writes a partition.
 
 ## Host checks
 

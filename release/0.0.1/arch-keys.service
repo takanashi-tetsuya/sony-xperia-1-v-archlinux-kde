@@ -1,0 +1,10 @@
+[Unit]
+Description=Initialize Arch Linux ARM package keys
+After=systemd-random-seed.service
+ConditionPathExists=!/etc/pacman.d/gnupg/.arch-pdx234
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/pacman-key --init
+ExecStart=/usr/bin/pacman-key --populate archlinuxarm
+ExecStart=/usr/bin/touch /etc/pacman.d/gnupg/.arch-pdx234
+TimeoutStartSec=180
