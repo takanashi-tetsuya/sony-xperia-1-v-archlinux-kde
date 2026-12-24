@@ -1,0 +1,53 @@
+pkgname=pdx234-keymint
+pkgver=1
+pkgrel=1
+pkgdesc="Optional OneKeyMint host proxy for Droidloom on Xperia 1 V"
+arch=(aarch64)
+license=(LGPL-2.1-or-later BSD-3-Clause)
+depends=(systemd)
+conflicts=(qcom-keymint)
+options=(!strip !debug !lto)
+_teec=736419e25a2036aac3292a10a93e394a90750ca3
+_cbor=a3fce5f34d7b30f12d7b9161185171c6fe137737
+source=("quic-teec-$_teec.tar.gz::https://github.com/qualcomm/quic-teec/archive/$_teec.tar.gz"
+        "QCBOR-$_cbor.tar.gz::https://github.com/laurencelundblade/QCBOR/archive/$_cbor.tar.gz"
+        qcom-keymintd.c keymint-filter.c keymint-filter.h test_keymint_filter.c
+        qcom-keymint.service qcom-keymint.socket README.md)
+sha256sums=(
+    887ace80e98c0dc67163a44fdd280c9a9cf0e46a9671ebf33643def261fc405a
+    1cc5aa0693bb22d1b94d3dcc8ab9995bfdc7da6c89e3c4810a46944806936cf3
+    a750e073ec86aa394b89eeb02d7159f622fb1b290da7c6793c89a997a7122838
+    4f3d3d44c9015e564d77dc717c1568b6b158fe17f0a95d04303324fec939ec3c
+    c4b5d0254f768ee029dacfc778fc15414b1a846215740143d7bd030de1fcdcf5
+    637d3bd0d7227d7b0fc3a9fafb71dec912acb3d0656682194b183cefa2cdc092
+    bdeaa1f76e5c495a1327a5efc899264c06558cfaa21c96a02ca5165cbe61f6d7
+    e492914ce60a6871ef0acf56ae0825950426f603d09028ede728b2a3952fd347
+    389706242950138f42cae77e17de3cee8fd0039bb0ecb51a70287a24641b45ed
+)
+_cbor_sources=(QCBOR-$_cbor/src/{UsefulBuf,ieee754,qcbor_encode,qcbor_decode,qcbor_err_to_str}.c)
+
+build() {
+    local q=quic-teec-$_teec/libqcomtee
+    "${PDX234_TARGET_CC:-gcc}" -std=gnu11 -D_GNU_SOURCE -DUSE_QCBOR -O2 \
+        -fstack-protector-strong -D_FORTIFY_SOURCE=2 -static -pthread -Wl,-z,noexecstack \
+        -I"$q/include" -I"$q/src" -IQCBOR-$_cbor/inc \
+        qcom-keymintd.c keymint-filter.c \
+        "$q"/src/{qcomtee_object,objects/credentials_obj,objects/mem_obj}.c \
+        "${_cbor_sources[@]}" -lm -o qcom-keymintd
+}
+
+check() {
+    # Only exercise the policy on host fixtures. Never open TEE or RPMB.
+    gcc -std=gnu11 -D_GNU_SOURCE -Wall -Wextra -Werror -O1 -g \
+        -fsanitize=address,undefined -fno-sanitize-recover=all -IQCBOR-$_cbor/inc \
+        test_keymint_filter.c keymint-filter.c "${_cbor_sources[@]}" -lm -o test-filter
+    ASAN_OPTIONS=detect_leaks=0 ./test-filter
+}
+
+package() {
+    install -Dm755 qcom-keymintd "$pkgdir/usr/lib/$pkgname/qcom-keymintd"
+    install -Dm644 -t "$pkgdir/usr/lib/systemd/system" qcom-keymint.{service,socket}
+    install -Dm644 quic-teec-$_teec/LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/quic-teec"
+    install -Dm644 QCBOR-$_cbor/LICENSE "$pkgdir/usr/share/licenses/$pkgname/QCBOR"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

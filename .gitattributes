@@ -1,0 +1,2 @@
+*.patch -text whitespace=-space-before-tab,-blank-at-eol,-blank-at-eof
+*.sha256 text eol=lf

@@ -1,0 +1,18 @@
+#!/bin/bash
+# Retry via the distro daemon if the experimental process dies.
+set -eu
+export LC_ALL=C
+dir=$(dirname "$0")
+stock=/usr/bin/NetworkManager
+expected=b24ddc70b04b4dae77e3fd164a72b819dded6254ff0f45cbf287425db347ccbb
+wake=0
+if [[ -f "$dir/retain-station" ]]; then wake=4; fi
+if grep -Fqx "wifi.wake-on-wlan=$wake" /run/NetworkManager/conf.d/80-xperia-wlan.conf 2>/dev/null &&
+   echo "$expected  $stock" |sha256sum --quiet -c - &&
+   (cd "$dir" && sha256sum --quiet -c daemon.sha256) &&
+   mkdir -m700 /run/pdx234-nm-attempt 2>/dev/null; then
+    echo 'pdx234-wlan: testing resume'
+    exec "$dir/NetworkManager" --no-daemon
+fi
+echo 'pdx234-wlan: stock fallback'
+exec "$stock" --no-daemon

@@ -1,0 +1,55 @@
+#!/bin/bash
+# Build the mobile KCM only, using the same source patch as the Arch package.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+src=$X/src/wlan
+pkg=$X/packages/plasma-nm
+work=$(mktemp -d "$X/build/pm/kcm.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+echo "$work"
+mkdir "$work/sys"
+cd "$X/build/pkgs"
+sha256sum --quiet -c "$src/kcm.sha256"
+while read -r hash file; do
+    gpgv --keyring "$X/build/keyrings/archlinuxarm.bin" "$file.sig" "$file"
+    tar --no-same-owner -xf "$file" -C "$work/sys" --wildcards 'usr/*'
+done < "$src/kcm.sha256"
+cd "$work"
+archive=$X/build/pm/standard/plasma-nm-6.8.4.tar.xz
+echo "74111ea898fa1fc5f72c895f22a261d1c8c2a4990ba6b4991be7458258570ced  $archive" | sha256sum --quiet -c -
+tar --no-same-owner -xf "$archive" --strip-components=1 plasma-nm-6.8.4/kcms/kcm_wifi_mobile plasma-nm-6.8.4/libs/editor/configuration.h
+patch -Np1 --fuzz=0 -i "$pkg/foreground-scan.patch"
+s=$work/sys/usr
+cd kcms/kcm_wifi_mobile
+cp ../../libs/editor/configuration.h .
+echo '#define PLASMANM_EDITOR_EXPORT Q_DECL_IMPORT' >plasmanm_editor_export.h
+{
+    echo '<RCC><qresource prefix="/kcm/kcm_mobile_wifi">'
+    for f in ui/*.qml; do echo "<file alias=\"${f##*/}\">$f</file>"; done
+    echo '</qresource></RCC>'
+} >kcm.qrc
+cross=$D/candidate/fingerprint/cross/usr
+g=$cross/bin/aarch64-linux-gnu-g++-15
+incs=(-I. -I"$s"/include -I"$s"/include/libnm -I"$s"/include/glib-2.0 -I"$s"/lib/glib-2.0/include -I"$s"/include/KF6 -I"$s"/include/KF6/{KCMUtilsCore,KCMUtilsQuick,KCMUtils,KCoreAddons,KConfig,KConfigCore,KI18n,NetworkManagerQt} -I"$s"/include/qt6 -I"$s"/include/qt6/{QtCore,QtDBus,QtQml,QtQmlIntegration,QtGui,QtQuick,QtWidgets,QtNetwork})
+qt=/usr/lib/qt6/libexec
+"$qt/moc" "${incs[@]}" wifisettings.cpp -o wifisettings.moc
+"$qt/moc" "${incs[@]}" wifisettings.h -o moc_wifisettings.cpp
+"$qt/rcc" kcm.qrc -o qrc.cpp
+"$g" -B/usr/aarch64-linux-gnu/lib/ -B/usr/aarch64-linux-gnu/bin/ -isystem /usr/aarch64-linux-gnu/include \
+    -B/usr/lib/gcc-cross/aarch64-linux-gnu/15/ -I"$cross"/aarch64-linux-gnu/include/c++/15 \
+    -I"$cross"/aarch64-linux-gnu/include/c++/15/aarch64-linux-gnu -std=c++20 -shared -O2 -fPIC \
+    -fno-exceptions -fvisibility=hidden -fvisibility-inlines-hidden -Wall "${incs[@]}" -o wifi-kcm.so wifisettings.cpp qrc.cpp \
+    -L"$s/lib" -Wl,--as-needed -lKF6KCMUtilsQuick -lplasmanm_editor -lKF6KCMUtilsCore -lKF6NetworkManagerQt \
+    -lQt6Network -lKF6CoreAddons -lQt6DBus -lQt6Core -L/usr/aarch64-linux-gnu/lib -Wl,-z,defs,-z,relro,-z,now -Wl,-l:libstdc++.so.6
+stock=$s/lib/qt6/plugins/plasma/kcms/systemsettings/kcm_mobile_wifi.so
+echo "f1133da49ce5ce66149326cd49ce0ff359aa5987789c7f38531b944c7467c5f7  $stock" |sha256sum --quiet -c -
+for file in "$stock" wifi-kcm.so; do
+    aarch64-linux-gnu-readelf -d "$file" | grep NEEDED | cut -d '[' -f2 |sort >"$file.deps"
+    aarch64-linux-gnu-nm -D --defined-only "$file" |awk '/ qt_plugin_/{print $3}'|sort >"$file.entry"
+done
+diff -u "$stock.deps" wifi-kcm.so.deps
+diff -u "$stock.entry" wifi-kcm.so.entry
+grep -qx qt_plugin_instance wifi-kcm.so.entry
+install -m644 wifi-kcm.so "$X/build/pm/wifi-kcm.so"
+sha256sum "$src"/{build-kcm,kcm.sha256} "$pkg/foreground-scan.patch" "$X/build/pm/wifi-kcm.so" >"$X/build/pm/wifi-kcm.sha256"

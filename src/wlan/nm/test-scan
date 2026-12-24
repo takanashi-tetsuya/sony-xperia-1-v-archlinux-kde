@@ -1,0 +1,58 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -f "$tmp/test"; rmdir "$tmp"' EXIT
+cc -Wall -Wextra -Werror -x c - -o "$tmp/test" $(pkg-config --cflags --libs gobject-2.0) <<'C'
+#include "pdx234-scan.h"
+
+static gboolean take(GObject *dev, gint64 time, gboolean idle, GBytes *ssid)
+{
+    GVariantBuilder opts;
+    g_variant_builder_init(&opts, G_VARIANT_TYPE_VARDICT);
+    gboolean used = pdx234_consume(dev, time, idle, &ssid, !!ssid, &opts);
+    GVariant *args = g_variant_ref_sink(g_variant_builder_end(&opts));
+    GVariant *list = g_variant_lookup_value(args, "Channels", G_VARIANT_TYPE("a(uu)"));
+    g_assert_cmpint(!!list, ==, used);
+    if (list) {
+        guint center, width;
+        g_assert_cmpuint(g_variant_n_children(list), ==, 1);
+        g_variant_get_child(list, 0, "(uu)", &center, &width);
+        g_assert_cmpuint(center, ==, 2462);
+        g_assert_cmpuint(width, ==, 0);
+        g_variant_unref(list);
+    }
+    g_variant_unref(args);
+    return used;
+}
+
+int main(void)
+{
+    GObject *d = g_object_new(G_TYPE_OBJECT, NULL);
+    GObject *other = g_object_new(G_TYPE_OBJECT, NULL);
+    GBytes *directed = g_bytes_new_static("test", 4);
+    GBytes *wildcard = g_bytes_new_static("", 0);
+    for (int i = 0; i < 5; ++i) {
+        g_assert_true(pdx234_save(d, 2462));
+        g_assert_false(take(d, 1, TRUE, NULL));
+        pdx234_arm(d, 10);
+        g_assert_false(take(other, 11, TRUE, NULL));
+        g_assert_cmpint(take(d, i==2 ? 5000010 : 11, i!=3,
+                             i==4 ? directed : i==1 ? wildcard : NULL), ==, i < 2);
+        g_assert_false(take(d, 12, TRUE, NULL));
+    }
+    guint invalid[] = {0, 2411, 2413, 2484, 5180, 6000};
+    for (guint i = 0; i < G_N_ELEMENTS(invalid); ++i) {
+        g_assert_true(pdx234_save(d, 2462));
+        g_assert_false(pdx234_save(d, invalid[i]));
+        pdx234_arm(d, 10);
+        g_assert_false(take(d, 11, TRUE, NULL));
+    }
+    g_bytes_unref(directed);
+    g_bytes_unref(wildcard);
+    g_object_unref(d);
+    g_object_unref(other);
+}
+C
+"$tmp/test"
+echo 'NM one-shot channel, device isolation, expiry and full scan fallback OK'

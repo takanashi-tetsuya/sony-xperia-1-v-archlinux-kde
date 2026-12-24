@@ -1,0 +1,11 @@
+[Trigger]
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = Report changes to Xperia hardware and Plasma ABI compatibility
+When = PreTransaction
+Exec = /usr/lib/pdx234/pdx234-upgrade-check --transaction --report
+NeedsTargets

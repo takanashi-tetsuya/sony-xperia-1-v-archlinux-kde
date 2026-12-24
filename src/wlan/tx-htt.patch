@@ -1,0 +1,193 @@
+diff -ur a/debugfs_htt_stats.c b/debugfs_htt_stats.c
+--- a/debugfs_htt_stats.c
++++ b/debugfs_htt_stats.c
+@@ -6103,6 +6103,116 @@
+ 	return 0;
+ }
+
++/* One WCN7850 per test phone. No workqueue, synchronous wait or debugfs
++ * selector. Stop sampling on send failure or a missing final reply. The
++ * cookie is a sequence number, never a pointer or a station identifier.
++ */
++#define PDX234_TX_MAGIC 0x50445854U
++static atomic_t pdx234_inflight = ATOMIC_INIT(0);
++
++void ath12k_pdx234_tx_snapshot(struct ath12k *ar, u32 status)
++{
++	static atomic_t good = ATOMIC_INIT(4);
++	static atomic_t discard = ATOMIC_INIT(16);
++	static atomic_t seq = ATOMIC_INIT(0);
++	struct htt_ext_stats_cfg_params cfg = {};
++	int id, ret;
++	u64 cookie;
++
++	if (status > 1 || atomic_cmpxchg(&pdx234_inflight, 0, -1))
++		return;
++	if (atomic_dec_if_positive(status ? &discard : &good) < 0) {
++		atomic_set(&pdx234_inflight, 0);
++		return;
++	}
++	id = atomic_inc_return(&seq);
++	cookie = ((u64)PDX234_TX_MAGIC << 32) | id;
++	atomic_set(&pdx234_inflight, id);
++	pr_info("pdx234-wlan httreq %d %u\n", id, status);
++	ret = ath12k_dp_tx_htt_h2t_ext_stats_req(ar, ATH12K_DBG_HTT_EXT_STATS_PDEV_TX,
++						&cfg, cookie);
++	if (ret)
++		pr_info("pdx234-wlan httfail %d %d\n", id, ret);
++}
++
++static int pdx234_tx_counters(struct ath12k_base *ab, u16 tag, u16 len,
++			       const void *buf, void *data)
++{
++	const struct ath12k_htt_tx_pdev_stats_cmn_tlv *p = buf;
++	u32 id = *(u32 *)data;
++
++	/* Limit logs to one summary per flush histogram. Only the first
++	 * nonzero bin is named. A zero histogram has index n.
++	 */
++	if (tag == HTT_STATS_TX_PDEV_FLUSH_TAG) {
++		const struct ath12k_htt_tx_pdev_stats_flush_tlv *f = buf;
++		u32 i, n, first, value = 0;
++		u64 total = 0;
++
++		if (!len || len % sizeof(__le32))
++			return 0;
++		n = min_t(u32, len / sizeof(__le32),
++			  ATH12K_HTT_TX_PDEV_MAX_FLUSH_REASON_STATS);
++		first = n;
++		for (i = 0; i < n; i++) {
++			u32 v = le32_to_cpu(f->flush_errs[i]);
++
++			total += v;
++			if (v && first == n) {
++				first = i;
++				value = v;
++			}
++		}
++		pr_info_ratelimited("pdx234-wlan httflush %u %u %llu %u %u\n",
++				    id, n, total, first, value);
++		return 0;
++	}
++
++	if (tag != HTT_STATS_TX_PDEV_CMN_TAG ||
++	    len < offsetofend(struct ath12k_htt_tx_pdev_stats_cmn_tlv,
++			      num_data_ppdus_tried_ota))
++		return 0;
++
++	pr_info_ratelimited("pdx234-wlan htttx %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u\n",
++			    id, le32_get_bits(p->mac_id__word, ATH12K_HTT_STATS_MAC_ID),
++			    le32_to_cpu(p->hw_queued), le32_to_cpu(p->hw_reaped),
++			    le32_to_cpu(p->hw_paused), le32_to_cpu(p->hw_flush),
++			    le32_to_cpu(p->tx_abort), le32_to_cpu(p->tx_timeout),
++			    le32_to_cpu(p->pdev_resets), le32_to_cpu(p->mpdus_ack_failed),
++			    le32_to_cpu(p->mpdus_expired), le32_to_cpu(p->mpdus_seq_hw_retry),
++			    le32_to_cpu(p->coex_abort_mpdu_cnt_valid),
++			    le32_to_cpu(p->coex_abort_mpdu_cnt),
++			    le32_to_cpu(p->num_total_ppdus_tried_ota),
++			    le32_to_cpu(p->num_data_ppdus_tried_ota));
++	pr_info_ratelimited("pdx234-wlan httpath %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u\n",
++			    id,
++			    (u32)len,
++			    le32_to_cpu(p->hw_filt),
++			    le32_to_cpu(p->tx_xretry),
++			    le32_to_cpu(p->mpdu_dropped_xretry),
++			    le32_to_cpu(p->illgl_rate_phy_err),
++			    le32_to_cpu(p->phy_underrun),
++			    le32_to_cpu(p->txop_ovf),
++			    le32_to_cpu(p->seq_posted),
++			    le32_to_cpu(p->seq_failed_queueing),
++			    le32_to_cpu(p->seq_completed),
++			    le32_to_cpu(p->seq_restarted),
++			    le32_to_cpu(p->seq_switch_hw_paused),
++			    le32_to_cpu(p->mpdus_sw_flush),
++			    le32_to_cpu(p->mpdus_hw_filter),
++			    le32_to_cpu(p->mpdus_truncated),
++			    le32_to_cpu(p->ack_tlv_proc));
++	if (len >= offsetofend(struct ath12k_htt_tx_pdev_stats_cmn_tlv,
++			       last_suspend_reason))
++		pr_info_ratelimited("pdx234-wlan httstop %u %u %u %u %u\n",
++				    id,
++				    le32_to_cpu(p->thermal_suspend_cnt),
++				    le32_to_cpu(p->dfs_suspend_cnt),
++				    le32_to_cpu(p->tx_abort_suspend_cnt),
++				    le32_to_cpu(p->last_suspend_reason));
++	return 0;
++}
++
+ void ath12k_debugfs_htt_ext_stats_handler(struct ath12k_base *ab,
+ 					  struct sk_buff *skb)
+ {
+@@ -6114,9 +6224,29 @@
+ 	int ret;
+ 	bool send_completion = false;
+
++	if (skb_headlen(skb) < sizeof(*msg))
++		return;
+ 	msg = (struct ath12k_htt_extd_stats_msg *)skb->data;
+ 	cookie = le64_to_cpu(msg->cookie);
+
++	if (upper_32_bits(cookie) == PDX234_TX_MAGIC) {
++		u32 id = lower_32_bits(cookie);
++
++		if (!id || id > 20 || id != atomic_read(&pdx234_inflight))
++			return;
++		stats_info = le32_to_cpu(msg->info1);
++		len = u32_get_bits(stats_info, ATH12K_HTT_T2H_EXT_STATS_INFO1_LENGTH);
++		if (len > skb_headlen(skb) - sizeof(*msg))
++			return;
++		if (len && ath12k_dp_htt_tlv_iter(ab, msg->data, len, pdx234_tx_counters, &id))
++			return;
++		if (stats_info & ATH12K_HTT_T2H_EXT_STATS_INFO1_DONE) {
++			pr_info("pdx234-wlan httdone %u\n", id);
++			atomic_cmpxchg(&pdx234_inflight, id, 0);
++		}
++		return;
++	}
++
+ 	if (u64_get_bits(cookie, ATH12K_HTT_STATS_COOKIE_MSB) !=
+ 			 ATH12K_HTT_STATS_MAGIC_VALUE) {
+ 		ath12k_warn(ab, "received invalid htt ext stats event\n");
+diff -ur a/debugfs_htt_stats.h b/debugfs_htt_stats.h
+--- a/debugfs_htt_stats.h
++++ b/debugfs_htt_stats.h
+@@ -23,6 +23,7 @@
+ #define ATH12K_HTT_STATS_RESET_BITMAP64_BIT(_idx)	(1 << \
+ 		ATH12K_HTT_STATS_RESET_BITMAP64_OFFSET(_idx))
+
++void ath12k_pdx234_tx_snapshot(struct ath12k *ar, u32 status);
+ void ath12k_debugfs_htt_stats_register(struct ath12k *ar);
+
+ #ifdef CONFIG_ATH12K_DEBUGFS
+diff -ur a/wmi.c b/wmi.c
+--- a/wmi.c
++++ b/wmi.c
+@@ -18,6 +18,7 @@
+ #include <linux/percpu.h>
+ #include <linux/refcount.h>
+ #include "core.h"
++#include "debugfs_htt_stats.h"
+ #include "debugfs.h"
+ #include "debug.h"
+ #include "mac.h"
+@@ -6507,6 +6508,7 @@
+ 	struct sk_buff *msdu;
+ 	struct ieee80211_tx_info *info;
+ 	struct ath12k_skb_cb *skb_cb;
++	bool sample;
+ 	int num_mgmt;
+
+ 	spin_lock_bh(&ar->txmgmt_idr_lock);
+@@ -6562,8 +6564,12 @@
+ 	if ((info->flags & IEEE80211_TX_CTL_NO_ACK) && !status)
+ 		info->flags |= IEEE80211_TX_STAT_NOACK_TRANSMITTED;
+
++	sample = ieee80211_is_auth(((struct ieee80211_hdr *)msdu->data)->frame_control);
+ 	ieee80211_tx_status_irqsafe(ath12k_ar_to_hw(ar), msdu);
+
++	if (sample)
++		ath12k_pdx234_tx_snapshot(ar, status);
++
+ 	num_mgmt = atomic_dec_if_positive(&ar->num_pending_mgmt_tx);
+
+ 	/* WARN when we received this event without doing any mgmt tx */

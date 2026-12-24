@@ -1,0 +1,30 @@
+# Sourced only by platform/bundle for the boot-only trial on the older root.
+# Use private service mounts so the same paths still work with a packaged root.
+[[ $PDX234_RPC_PACKAGE == "$X"/build/packaging/rpc.*/recipe/pdx234-hexagonrpc-*-aarch64.pkg.tar.gz ]]
+echo "$PDX234_RPC_SHA  $PDX234_RPC_PACKAGE" | sha256sum -c --quiet -
+rpc=$dest/rpc
+mkdir "$rpc"
+for path in usr/bin/hexagonrpcd usr/lib/libhexagonrpc.so.0.5 usr/lib/hexagonrpcd/stock-sensors \
+            usr/share/licenses/pdx234-hexagonrpc/{COPYING,LICENSE.phonewave}; do
+    tar xOf "$PDX234_RPC_PACKAGE" "$path" >"$rpc/${path##*/}"
+done
+for unit in hexagonrpcd@.service hexagonrpcd-stock-sensors@.service; do
+    tar xOf "$PDX234_RPC_PACKAGE" "usr/lib/systemd/system/$unit" >"$u/$unit"
+    cmp "$u/$unit" "$X/packages/pdx234-hexagonrpc/$unit"
+done
+cmp "$rpc/stock-sensors" "$X/packages/pdx234-hexagonrpc/stock-sensors"
+chmod 755 "$rpc"/{hexagonrpcd,stock-sensors}
+mkdir -p "$u/hexagonrpcd@adsp.service.d"
+cat > "$u/hexagonrpcd@adsp.service.d/80-local-rpc.conf" <<'UNIT'
+[Service]
+BindReadOnlyPaths=/usr/lib/modules/%v/platform/rpc/hexagonrpcd:/usr/bin/hexagonrpcd
+BindReadOnlyPaths=/usr/lib/modules/%v/platform/rpc/libhexagonrpc.so.0.5:/usr/lib/libhexagonrpc.so.0.5
+UNIT
+# The existing ExecStartPost board check still validates all 82 Sony files.
+grep -q 'ExecStartPost=.*/board.py' "$u/hexagonrpcd-stock-sensors@adsp.service.d/pdx234.conf"
+cat > "$u/hexagonrpcd-stock-sensors@adsp.service.d/80-local-rpc.conf" <<'UNIT'
+[Service]
+ExecStart=
+ExecStart=/usr/bin/python3 -IB /usr/lib/modules/%v/platform/rpc/stock-sensors --dsp adsp /run/hexagonrpcd
+UNIT
+printf '%s\n' "$PDX234_RPC_SHA" >"$rpc/package.sha256"

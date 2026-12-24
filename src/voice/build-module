@@ -1,0 +1,22 @@
+#!/bin/bash
+set -euo pipefail
+source "$(dirname "$0")/../env"
+export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LOCALVERSION=-pdx234-p0
+k=$X/build/boot-kernel/obj
+src=$k/source/sound/soc/qcom/qdsp6
+m=${1:-$X/build/voice}/module
+mkdir -p "$m"
+cp "$src/../common.h" "$m/../common.h"
+cp "$src"/{*.h,q6apm-dai-driver.c,q6apm-voice*.c,q6apm-lpi.c} "$m/"
+sed -n '/^q6apm-dai-y :=/p' "$src/Makefile" > "$m/Kbuild"
+echo 'obj-m := q6apm-dai.o' >>"$m/Kbuild"
+patch --fuzz=0 -d "$m" -p1 < "$X/src/voice/s24.patch"
+patch --fuzz=0 -d "$m" -p1 < "$X/src/voice/va24.patch"
+make -s -C "$k" M="$m" -j6 modules
+aarch64-linux-gnu-strip --strip-debug "$m/q6apm-dai.ko"
+ref=$k/sound/soc/qcom/qdsp6/q6apm-dai.ko
+for field in name vermagic depends;do
+  diff -u <(modinfo -F "$field" "$ref" | tr , '\n' | sort) \
+          <(modinfo -F "$field" "$m/q6apm-dai.ko" | tr , '\n' | sort)
+done
+zstd -qf -15 "$m/q6apm-dai.ko"

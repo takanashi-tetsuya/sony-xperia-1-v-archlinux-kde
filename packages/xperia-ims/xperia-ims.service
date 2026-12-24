@@ -1,0 +1,31 @@
+[Unit]
+Description=Xperia SIM1 IMS connection manager
+After=ModemManager.service
+PartOf=ModemManager.service
+BindsTo=ModemManager.service
+ConditionPathExists=/sys/class/net/rmnet_ipa0
+StartLimitIntervalSec=180
+StartLimitBurst=4
+
+[Service]
+ExecCondition=/usr/lib/modules/%v/sony-radio/sim-ready --if-equipped
+Type=simple
+ExecStartPre=/usr/bin/grep -azFxq sony,pdx234 /proc/device-tree/compatible
+ExecStartPre=/usr/lib/modules/%v/sony-radio/sim-ready
+ExecStart=/usr/lib/modules/%v/sony-radio/xperia-ims
+Restart=on-failure
+RestartSec=15
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_QIPCRTR AF_INET6 AF_NETLINK AF_UNIX AF_INET
+ProtectKernelTunables=yes
+# The read-only application tree lives below /usr/lib/modules/%v.
+# Keep module operations denied without hiding the application tree.
+SystemCallFilter=~@module
+ProtectControlGroups=yes
+UMask=0077
+LimitCORE=0

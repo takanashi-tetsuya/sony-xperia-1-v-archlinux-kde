@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+[[ -z $(git status --porcelain --untracked-files=normal) ]] || { echo "Commit or isolate pending changes before building tagged images" >&2; exit 1; }
+git rev-parse --verify HEAD

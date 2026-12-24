@@ -1,0 +1,35 @@
+pkgname=device-sony-pdx234
+pkgver=1
+pkgrel=3
+pkgdesc="Sony Xperia 1 V USB networking, hardware access and power defaults"
+arch=(any)
+license=(MIT)
+depends=(systemd networkmanager iproute2 python)
+source=(10-phone-usb.link 10-phone-usb.network 70-phone-usb.conf 70-phone-dns.conf
+        70-phone-sleep.conf pdx234-msm.conf
+        61-pdx234-battery.hwdb 70-xperia.rules pdx234-gatekeeper.conf LICENSE)
+sha256sums=(
+  ec48e59122d250c08a66542a5534e57c2966916b1ddbe9de4277cffdf78bddf2
+  31e53f11a0eed9b6a82de4831c52caf75d63c2d8fb5cccd2b91a023dd5625b88
+  f066c6fc9cb0a0b3ad16e775c742e616156e0e0377e954a7f9f63a4306466f50
+  80ee32ae2b4038691ef64248f5794e7d59cc34e626e181482af8037a0e338c04
+  93a57c85be116c8be2438f87b255d77dcfd53011be136873177b3178910fcf7d
+  e89c784b5d6e667dec347d5123975669b2c02d70ca66990ea283e87c239c2574
+  41bcb35c77f7d57431636c35e12649e21775f546df019b2d4b14f7c12df13b32
+  eb956d30cf4306648c249ef7ff4c5b2de09cbdb58558d04050c17ee597ae18cb
+  d42eb86034c4e4615a42265fdff9db48f3f41e77fb84d8dc75e1c2890415502c
+  b9a62cdf14abbf0025d9156a93ec99b218b4bf5fba7ae6304dceabba8a8cd628
+)
+
+package() {
+    local lib="$pkgdir/usr/lib"
+    install -Dm644 -t "$lib/systemd/network" 10-phone-usb.{link,network}
+    install -Dm644 -t "$lib/NetworkManager/conf.d" 70-phone-{usb,dns}.conf
+    install -Dm644 -t "$lib/udev/rules.d" 70-xperia.rules
+    install -Dm644 -t "$lib/udev/hwdb.d" 61-pdx234-battery.hwdb
+    # Keep the filename understood by the existing boot images.
+    install -Dm644 -t "$lib/systemd/sleep.conf.d" 70-phone-sleep.conf
+    install -Dm644 -t "$lib/sysusers.d" pdx234-gatekeeper.conf
+    install -Dm644 -t "$lib/tmpfiles.d" pdx234-msm.conf
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE
+}

@@ -1,0 +1,23 @@
+#!/bin/bash
+set -euo pipefail
+export PKG_CONFIG_FDO_SYSROOT_RULES=1
+r=$PWD/root
+cat > cross.ini <<EOF
+[binaries]
+c = 'aarch64-linux-gnu-gcc'
+ar = 'aarch64-linux-gnu-ar'
+strip = 'aarch64-linux-gnu-strip'
+pkg-config = 'pkg-config'
+[built-in options]
+c_args = ['--sysroot=$r','-fstack-protector-strong','-fstack-clash-protection','-D_FORTIFY_SOURCE=3','-fPIC','-ffile-prefix-map=$PWD=.']
+c_link_args = ['--sysroot=$r','-B$r/usr/lib','-Wl,-rpath-link,$r/usr/lib','-Wl,-z,relro,-z,now']
+[properties]
+sys_root = '$r'
+pkg_config_libdir = ['$r/usr/lib/pkgconfig', '$r/usr/share/pkgconfig']
+[host_machine]
+system = 'linux'
+cpu_family = 'aarch64'
+cpu = 'aarch64'
+endian = 'little'
+EOF
+meson setup obj NetworkManager-1.58.1 --cross-file cross.ini --prefix=/usr --libdir=lib --libexecdir=lib --sbindir=bin --sysconfdir=/etc --localstatedir=/var --buildtype=release -Doptimization=2 -Ddist_version=1.58.1-3 -Dsession_tracking_consolekit=false -Dsuspend_resume=systemd -Dpolkit_noauth_group=wheel -Dselinux=false -Diwd=true -Dteamdctl=true -Dbpf-compiler=clang -Dconfig_plugins_default=keyfile -Difupdown=false -Dnetconfig=no -Dconfig_dns_rc_manager_default=symlink -Dvapi=false -Ddocs=false -Dmore_asserts=no -Dmore_logging=false -Dqt=false -Dintrospection=false -Dman=false -Dtests=no -Dnmtui=false -Dnmcli=false -Dnm_cloud_setup=false -Dpppd=/usr/bin/pppd -Ddnsmasq=/usr/bin/dnsmasq -Dmodprobe=/usr/bin/modprobe -Diptables=/usr/bin/iptables -Dip6tables=/usr/bin/ip6tables -Dnft=/usr/bin/nft

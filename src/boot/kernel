@@ -1,0 +1,77 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LOCALVERSION=-pdx234-p0
+export KBUILD_BUILD_USER=builder KBUILD_BUILD_HOST=pdx234 KBUILD_BUILD_VERSION=1 LC_ALL=C
+work=$X/build/boot-kernel
+out=$work/obj
+mkdir -p "$out"
+python3 -IB boot/initrd.py "$D/candidate/p0/sdp.cpio" "$work/init.cpio"
+cd "${KERNEL_SRC:-$D/candidate/three-pr/linux-perpetua}"
+[[ $(git rev-parse --short=9 HEAD) == a9bd7410e ]]
+git diff --quiet HEAD --
+export KBUILD_BUILD_TIMESTAMP="$(git show -s --format=%cD HEAD)"
+# Never change the external checkout. Cache only a complete, patched snapshot.
+patch=$X/src/boot/et617-park.patch
+source_dir=$work/src-$(git rev-parse --short=9 HEAD)-$(sha256sum "$patch" |cut -c1-16)
+if [[ ! -d $source_dir ]]; then
+    tmp=$(mktemp -d "$work/src.XXXXXXXX")
+    git archive HEAD | tar -x -C "$tmp"
+    patch -s --fuzz=0 -p1 -d "$tmp" < "$patch"
+    mv -T "$tmp" "$source_dir"
+fi
+# Recreate the board inputs from the pinned commit. Keep the archive untouched.
+wlan=$(mktemp -d "$work/wlan.XXXXXXXX")
+trap 'rm -rf -- "$wlan"' EXIT
+files=(arch/arm64/boot/dts/qcom/sm8550-sony-xperia-yodo-pdx234.dts drivers/pci/controller/dwc/pcie-qcom.c drivers/pci/controller/dwc/pcie-designware.c)
+git archive HEAD "${files[@]}" | tar -x -C "$wlan"
+patch -s --fuzz=0 -p1 -d "$wlan" < "$X/src/boot/wcn-wake.patch"
+patch -s --fuzz=0 -p1 -d "$wlan" < "$X/src/boot/pdx234-link.patch"
+# Keep both expected DTS versions available so a mode switch can only
+# replace the previous verified form. Never edit the original checkout.
+board=${files[0]}
+cp "$wlan/$board" "$wlan/prince.dts"
+patch -s --fuzz=0 -p1 -d "$wlan" < "$X/src/boot/cs40-basic.patch"
+cp "$wlan/$board" "$wlan/rom.dts"
+case ${PDX234_HAPTICS:-rom} in
+    rom) ;;
+    prince) cp "$wlan/prince.dts" "$wlan/$board" ;;
+    *) exit 64 ;;
+esac
+for file in "${files[@]}"; do
+    if ! cmp -s "$wlan/$file" "$source_dir/$file"; then
+        if [[ $file != "$board" ]] || {
+            ! cmp -s "$wlan/prince.dts" "$source_dir/$file" &&
+            ! cmp -s "$wlan/rom.dts" "$source_dir/$file"
+        }; then
+            git show "HEAD:$file" | cmp - "$source_dir/$file"
+        fi
+        mv -T "$wlan/$file" "$source_dir/$file"
+    fi
+done
+# Layer wake support over the existing park ABI without changing the
+# fingerprint userspace sysroot. Only replace a verified cached source.
+fp=drivers/misc/tee-fp.c
+git archive HEAD "$fp" include/uapi/linux/tee_fp.h | tar -x -C "$wlan"
+patch -s --fuzz=0 -p1 -d "$wlan" < "$patch"
+cp "$wlan/$fp" "$wlan/parked.c"
+patch -s --fuzz=0 -p1 -d "$wlan" < "$X/src/boot/et617-wake.patch"
+if ! cmp -s "$wlan/$fp" "$source_dir/$fp"; then
+    cmp "$wlan/parked.c" "$source_dir/$fp"
+    mv -T "$wlan/$fp" "$source_dir/$fp"
+fi
+cd "$source_dir"
+cp "$X/src/stock/arm64.config" "$out/.config"
+scripts/config --file "$out/.config" --set-str INITRAMFS_SOURCE "$work/init.cpio" \
+    --set-str EXTRA_FIRMWARE_DIR "$D/candidate/mobile/firmware" \
+    --set-str EXTRA_FIRMWARE "qcom/a740_sqe.fw qcom/gmu_gen70200.bin qcom/sm8550/Sony/yodo/a740_zap.mbn"
+make O="$out" olddefconfig
+make O="$out" -j16 Image modules
+echo "6ff4d68247ea85ae7c28ec715a77a7df1545854394d5258409b6c3223a0dd012  $out/Module.symvers" | sha256sum -c -
+grep -Fx '7.3.7-pdx234-p0' "$out/include/config/kernel.release"
+python3 -ISB "$X/packages/xperia-haptics/rom/check-dtb.py" \
+    "$out/${board%.dts}.dtb" "$out/arch/arm64/boot/Image" "${PDX234_HAPTICS:-rom}"
+cd "$work"
+sha256sum obj/arch/arm64/boot/Image obj/Module.symvers obj/System.map obj/.config init.cpio \
+    ../../src/boot/{init.in,initrd.py,kernel,et617-park.patch,et617-wake.patch,wcn-wake.patch,pdx234-link.patch,cs40-basic.patch} ../../src/enter-root ../../src/stock/arm64.config > inputs.sha256

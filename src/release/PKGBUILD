@@ -1,0 +1,20 @@
+pkgname=pdx234-upgrade-guard
+pkgver=1
+pkgrel=3
+pkgdesc="Xperia 1 V Plasma Mobile hardware ABI transaction report"
+arch=(any)
+depends=(python pacman)
+source=(pdx234-upgrade-check abi.lock 05-pdx234-abi.hook)
+sha256sums=(
+  de30fcee980e2f40337d77ad61769485e7218f5b032323715602fb5644607e4a
+  56c2fcf83bc75fe078f160d16cccd7cdb9cf672f0cb2dd6e3543b4e65fbab21b
+  b6ccfe69904c9a4428b54f807324fe1acd4fff8afe3a23862c8f76a336cb9393
+)
+
+package() {
+    install -Dm755 pdx234-upgrade-check "$pkgdir/usr/lib/pdx234/pdx234-upgrade-check"
+    install -Dm644 abi.lock "$pkgdir/usr/lib/pdx234/abi.lock"
+    install -Dm644 05-pdx234-abi.hook "$pkgdir/usr/share/libalpm/hooks/05-pdx234-abi.hook"
+    install -d "$pkgdir/usr/bin"
+    ln -s ../lib/pdx234/pdx234-upgrade-check "$pkgdir/usr/bin/"
+}

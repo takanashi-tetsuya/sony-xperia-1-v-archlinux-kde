@@ -1,0 +1,6 @@
+#!/bin/bash
+# Reproduce dev101's wired development conditions. No flashing.
+set -euo pipefail
+cd "$(dirname "$0")"
+export PDX234_LOGIN_TRIAL=1 PDX234_WLAN_TRIAL=1 PDX234_USB2_TRIAL=1
+exec bash build "$@"

@@ -1,0 +1,76 @@
+--- a/src/core/settings/nm-agent-manager.c
++++ b/src/core/settings/nm-agent-manager.c
+@@ -14,6 +14,7 @@
+ #include "nm-secret-agent.h"
+ #include "nm-auth-utils.h"
+ #include "nm-setting-vpn.h"
++#include "nm-setting-wireless-security.h"
+ #include "nm-auth-manager.h"
+ #include "nm-dbus-manager.h"
+ #include "nm-session-monitor.h"
+@@ -193,6 +194,7 @@
+     GSList *pending;
+
+     guint idle_id;
++    gboolean waiting_agent;
+
+     union {
+         struct {
+@@ -727,6 +729,23 @@
+     return 0;
+ }
+
++/* Same cancellation and lifetime as request_start(). Never dispatch from
++ * inside the agent registration loop, which iterates the request list. */
++static gboolean
++pdx234_agent_resume(gpointer user_data)
++{
++    Request *req = user_data;
++
++    req->idle_id = 0;
++    req->waiting_agent = FALSE;
++    if (req->pending)
++        nm_log_info(LOGD_WIFI, "pdx234-wlan: agent ready");
++    else
++        nm_log_info(LOGD_WIFI, "pdx234-wlan: agent expired");
++    request_next_agent(req);
++    return G_SOURCE_REMOVE;
++}
++
+ static void
+ request_add_agent(Request *req, NMSecretAgent *agent)
+ {
+@@ -774,6 +793,11 @@
+     /* Add this agent to the list, sorted appropriately */
+     req->pending =
+         g_slist_insert_sorted_with_data(req->pending, g_object_ref(agent), agent_compare_func, req);
++    if (req->waiting_agent) {
++        req->waiting_agent = FALSE;
++        g_source_remove(req->idle_id);
++        req->idle_id = g_idle_add(pdx234_agent_resume, req);
++    }
+ }
+
+ static void
+@@ -880,6 +904,21 @@
+     case REQUEST_TYPE_CON_GET:
+         if (_con_get_try_complete_early(req))
+             goto out;
++        /* A user profile may appear just before the desktop registers.
++         * Bound the wait to one initial automatic Wi-Fi request. Do not
++         * delay explicit requests, retries for new secrets or other services. */
++        if (!req->pending
++            && nm_auth_subject_get_subject_type(req->subject) == NM_AUTH_SUBJECT_TYPE_INTERNAL
++            && g_strcmp0(req->con.get.setting_name, NM_SETTING_WIRELESS_SECURITY_SETTING_NAME) == 0
++            && !(req->con.get.flags & (NM_SECRET_AGENT_GET_SECRETS_FLAG_USER_REQUESTED
++                                       | NM_SECRET_AGENT_GET_SECRETS_FLAG_REQUEST_NEW
++                                       | NM_SECRET_AGENT_GET_SECRETS_FLAG_ONLY_SYSTEM
++                                       | NM_SECRET_AGENT_GET_SECRETS_FLAG_NO_ERRORS))) {
++            req->waiting_agent = TRUE;
++            req->idle_id = g_timeout_add(2000, pdx234_agent_resume, req);
++            nm_log_info(LOGD_WIFI, "pdx234-wlan: agent grace");
++            goto out;
++        }
+         break;
+     default:
+         break;

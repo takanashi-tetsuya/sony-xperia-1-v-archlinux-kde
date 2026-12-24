@@ -1,0 +1,23 @@
+[Unit]
+Description=Xperia ADSP audio library provider
+After=local-fs.target hexagonrpcd@adsp.service
+StartLimitIntervalSec=60
+StartLimitBurst=4
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/hexagonrpcd -f /dev/fastrpc-adsp-secure -d adsp -R /usr/lib/modules/%v/voice-runtime
+Restart=on-failure
+RestartSec=4
+PrivateDevices=yes
+DevicePolicy=closed
+DeviceAllow=/dev/fastrpc-adsp-secure rw
+DeviceAllow=/dev/fastrpc-adsp rw
+BindPaths=-/dev/fastrpc-adsp-secure -/dev/fastrpc-adsp
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+LimitCORE=0

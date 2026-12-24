@@ -1,0 +1,33 @@
+[Unit]
+Description=Xperia Plasma Mobile (KWin Wayland)
+After=systemd-logind.service systemd-user-sessions.service dbus.service systemd-udev-trigger.service getty@tty1.service pdx234-display.service pdx234-audio.service iio-sensor-proxy.service
+Conflicts=getty@tty1.service
+Requires=pdx234-display.service
+Wants=iio-sensor-proxy.service pdx234-audio.service
+StartLimitIntervalSec=120
+StartLimitBurst=4
+
+[Service]
+Type=simple
+User=xperia
+Group=xperia
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+WorkingDirectory=~
+Environment=XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_SESSION_DESKTOP=KDE XDG_CURRENT_DESKTOP=KDE
+Environment=LANG=C.UTF-8 LIBSEAT_BACKEND=logind TERMINAL=qmlkonsole
+EnvironmentFile=/run/pdx234-display/device.env
+ExecStart=/usr/lib/modules/%v/libexec/start-mobile
+AmbientCapabilities=CAP_SYS_NICE
+LimitRTPRIO=10
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15

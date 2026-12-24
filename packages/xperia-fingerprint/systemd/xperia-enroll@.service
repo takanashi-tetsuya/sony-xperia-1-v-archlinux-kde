@@ -1,0 +1,25 @@
+[Unit]
+Description=One local Xperia enrollment authorization
+Requires=pdx234-gatekeeper.socket
+After=pdx234-gatekeeper.socket
+
+[Service]
+WorkingDirectory=/usr/lib/modules/%v/libexec
+ExecStart=/usr/lib/modules/%v/libexec/xperia-authorize
+StandardInput=socket
+StandardOutput=null
+StandardError=journal
+RuntimeMaxSec=95
+LimitCORE=0
+LimitMEMLOCK=1M
+UMask=0077
+NoNewPrivileges=yes
+InaccessiblePaths=-/home -/root
+ProtectSystem=strict
+ReadWritePaths=-/run/faillock
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+LockPersonality=yes

@@ -1,0 +1,94 @@
+#!/bin/bash
+# Aggregate counters only, no raw block contents, user paths, network names or keys.
+set -euo pipefail
+export LC_ALL=C
+platform=/usr/lib/modules/$(uname -r)/platform
+grep -E '^series=[0-9]+$' "$platform/../pdx234-build"
+echo "uptime $(cut -d. -f1 /proc/uptime)"
+for u in zram-swap ufs-boot-lpm ufs-boot-lpm-release rtc-offset rtc-offset-sync; do
+    printf '%s %s\n' "$u" "$(systemctl show "$u.service" --value -p LoadState)"
+done
+for u in systemd-zram-setup@zram0.service dev-zram0.swap pdx234-clock.service pdx234-clock-save.path pdx234-clock-save.service systemd-timesyncd.service slot-success.service; do
+    echo "$u $(systemctl show "$u" -p ActiveState -p SubState -p Result --value |xargs)"
+done
+awk '$1=="/dev/zram0" {print "zram-kib",$3,"used",$4,"prio",$5}' /proc/swaps
+for f in comp_algorithm disksize initstate;do
+    [[ ! -f /sys/block/zram0/$f ]] || echo "$f $(cat "/sys/block/zram0/$f")"
+done
+for f in /run/systemd/generator*/dev-zram0.swap;do
+    if [[ -f $f ]]; then echo 'generator swap present';fi
+done
+if [[ -f /run/systemd/timesync/synchronized ]];then echo 'SNTP synchronized';fi
+echo "epoch $(date +%s)"
+echo "rtc $(cat /sys/class/rtc/rtc0/since_epoch)"
+journalctl -b -u pdx234-clock.service -u pdx234-clock-save.service -u slot-success.service --no-pager -o cat |
+    grep -E '^(Xperia clock [a-z-]+|B slot (confirmed|already-successful)|RuntimeError: (model|module source|root|B is not the unique active bootable slot|partition label mismatch|UFS parent|boot argument disagrees with B))$' || :
+if [[ -s /var/lib/pdx234-clock/anchor ]];then echo 'clock anchor present';fi
+for host in /sys/bus/platform/drivers/*ufs*/*.*;do
+    [[ -e $host/power/runtime_status ]] || continue
+    echo "host ${host##*/}"
+    for f in power/{control,runtime_status,runtime_active_time,runtime_suspended_time} clkscale_enable clkgate_enable auto_hibern8 rpm_lvl spm_lvl;do
+        if [[ -r $host/$f ]];then echo "$f $(cat "$host/$f")";fi
+    done
+done
+journalctl -k -b -o cat --no-pager |awk 'tolower($0)~/ufs.*(failed|timeout|fatal|error handling)|i\/o error, dev sd/{n++} END {print "storage errors",n+0}'
+findmnt -nro SOURCE /usr/lib/modules |grep -E '^/dev/sd[a-z]+[0-9]+$' || :
+python3 -IB "$platform/slot.py" status
+echo "radio legacy $(systemctl show radio-addr-bluetooth.service -p LoadState --value)"
+echo "radio bt0 $(systemctl show pdx234-bt@hci0.service -p ActiveState -p Result --value | xargs)"
+journalctl -b -u 'pdx234-bt@*.service' -o cat --no-pager |grep -E '^Xperia radio bluetooth (configured|fallback|no-address-request)$' || :
+python3 -IB - "$platform" <<'CHECK'
+from pathlib import Path
+import sys
+sys.path.insert(0,sys.argv[1])
+import radio
+import os
+import subprocess
+rpc = Path(sys.argv[1]) / 'rpc'
+if rpc.is_dir():
+    try:
+        unit = 'hexagonrpcd@adsp.service'
+        def prop(name):
+            return int(subprocess.check_output(['systemctl','show','--value','-p',name,unit],timeout=3))
+        pid = prop('MainPID')
+        proc = Path('/proc') / str(pid)
+        exe = pid > 0 and (proc/'exe').samefile(rpc/'hexagonrpcd')
+        library = (rpc/'libhexagonrpc.so.0.5').stat()
+        linked = False
+        if exe:
+            for entry in (proc/'maps').read_text().splitlines():
+                fields = entry.split()
+                device = tuple(int(n,16) for n in fields[3].split(':'))
+                if (device == (os.major(library.st_dev),os.minor(library.st_dev))
+                        and int(fields[4]) == library.st_ino):
+                    linked = True
+                    break
+        print('rpc local-exe',int(exe),'local-lib',int(linked),'restarts',prop('NRestarts'))
+    except (OSError,ValueError,subprocess.SubprocessError):
+        print('rpc not-ready')
+rules = Path('/run/udev/rules.d/85-phone-radio-addr.rules')
+if rules.is_file() and rules.read_bytes() == (Path(sys.argv[1]) / rules.name).read_bytes():
+    print('radio rules staged')
+else:
+    print('radio rules absent or changed')
+print('shannon ports',len(list(Path('/sys/class/wwan').glob('wwan*rfs*'))))
+for dev in Path('/sys/class/net').glob('wl*'):
+    if not (dev/'phy80211').exists():
+        continue
+    active = (dev/'address').read_text().strip()
+    print('radio wifi fallback-needed',int(radio.needs_wifi(dev/'device/of_node')),
+          'current-matches',int(active == radio.identity('wifi',radio.serial()).hex(':')),
+          'assign-type',int((dev/'addr_assign_type').read_text()))
+try:
+    import dbus
+    bus = dbus.SystemBus()
+    objects = bus.get_object('org.bluez','/',introspect=False)
+    items = objects.GetManagedObjects(dbus_interface='org.freedesktop.DBus.ObjectManager', timeout=3)
+    for values in items.values():
+        if 'org.bluez.Adapter1' in values:
+            adapter = values['org.bluez.Adapter1']
+            print('radio bluez adapter',int(bool(adapter['Address'])), 'fallback-match',
+                  int(adapter['Address'].lower() == radio.identity('bluetooth',radio.serial()).hex(':')))
+except Exception:
+    print('radio bluez unavailable')
+CHECK

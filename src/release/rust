@@ -1,0 +1,41 @@
+#!/bin/bash
+# Build exactly one pair from tracked sources. Keep only the binaries and receipt.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+rev=$(bash release/revision)
+[[ $# == 1 && $1 =~ ^[1-9][0-9]*$ ]]
+dest=$X/build/rust/$1
+mkdir -p "$X/build/rust"
+mkdir "$dest"
+tmp=$(mktemp -d "$X/build/rust/tmp.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+git -C "$X" archive "$rev" packages/xperia-camera packages/xperia-ims |tar -x -C "$tmp"
+unset RUSTC RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER CARGO_ENCODED_RUSTFLAGS CARGO_BUILD_TARGET CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR CARGO_BUILD_BUILD_DIR CARGO_PROFILE_RELEASE_INCREMENTAL
+export CARGO_NET_OFFLINE=true CARGO_INCREMENTAL=0
+export RUSTFLAGS="--remap-path-prefix=$tmp=/usr/src/pdx234"
+export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct "$rev")
+export PDX_RUST_ROOT="$X"
+for name in xperia-camera xperia-ims; do
+    (
+        cd "$tmp/packages/$name"
+        [[ ! -e target && ! -L target ]]
+        export CARGO_TARGET_DIR="$PWD/target"
+        if [[ $name == xperia-camera ]];then cargo test --offline --locked;fi
+        bash build
+        elf=target/aarch64-unknown-linux-gnu/release/$name
+        readelf -h "$elf" |grep -E 'Machine: +AArch64$'
+        install -m755 "$elf" "$dest/$name"
+    )
+done
+[[ $(bash release/revision) == "$rev" ]]
+{
+    echo "commit=$rev"
+    echo "rustc=$(rustc -V)"
+    echo "cargo=$(cargo -V)"
+    for name in xperia-camera xperia-ims;do
+        echo "$name.tree=$(git -C "$X" rev-parse "$rev:packages/$name")"
+        echo "$name.sha256=$(sha256sum "$dest/$name"|cut -d' ' -f1)"
+    done
+} > "$dest/build-info"
+cat "$dest/build-info"

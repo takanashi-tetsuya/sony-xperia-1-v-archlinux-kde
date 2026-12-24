@@ -1,0 +1,48 @@
+# Use the signed Arch MM package in the current root. Keep Sony firmware services.
+mm=$X/build/mm
+kdesrc=$X/build/plasma-dialer
+tel=$b/kde-phone
+share=$b/plasma-data
+install -d "$b/sony-radio" "$tel"/{bin,lib,libexec,qml/org/kde/telephony} "$share"/{icons/hicolor/scalable/apps,knotifications6}
+bash "$X/packages/xperia-radio/build" "$PDX_INPUTS/radio" "$b/qcom-qms-compat/root/qms" "$b/sony-radio"
+install -m755 "$src/session/preflight" "$b/sony-radio/"
+install -m755 "$mm/obj/xperia-uim" "$b/sony-radio/"
+ln -s /dev/null "$u/dmail.service"
+install -Dm644 "$src/telephony/10-xperia.conf" "$u/ModemManager.service.d/10-xperia.conf"
+ln -s /usr/lib/systemd/system/ModemManager.service "$u/multi-user.target.wants/"
+for name in modem-daemon kde-telephony-daemon plasma-dialer; do
+    install -m755 "$src/telephony/run" "$tel/bin/$name"
+    aarch64-linux-gnu-strip --strip-unneeded -o "$tel/libexec/$name" "$mm/obj/$name"
+    chmod 755 "$tel/libexec/$name"
+done
+for lib in libKF6People{,Backend,Widgets}.so.6 libphonenumber.so.9 libcallaudio-0.1.so.0;do
+    install -m644 "$mm/root/usr/lib/$lib" "$tel/lib/"
+done
+tar -xf "$mm"/pkgs/kpeople-*.xz -C "$tel" --strip-components=3 usr/lib/qt6/plugins usr/lib/qt6/qml
+aarch64-linux-gnu-strip --strip-unneeded -o "$tel/qml/org/kde/telephony/libKTelephonyPluginDeclarative.so" "$mm/obj/libKTelephonyPluginDeclarative.so"
+cp "$kdesrc/kde-telephony-plugin-declarative/src/qmldir" "$tel/qml/org/kde/telephony/"
+sed "s|@CMAKE_INSTALL_FULL_BINDIR@|/usr/lib/modules/$v/kde-phone/bin|g" "$kdesrc/plasma-dialer/org.kde.plasma.dialer.desktop.in" > "$share/applications/org.kde.plasma.dialer.desktop"
+cp "$kdesrc/plasma-dialer/dialer.svg" "$share/icons/hicolor/scalable/apps/"
+sed 's/@RINGING[_A-Z]*@/phone-incoming-call/g' "$kdesrc/plasma-dialer/src/plasma-dialer.notifyrc.in" > "$share/knotifications6/plasma-dialer.notifyrc"
+for lang in zh_TW zh_CN ja;do
+    install -d "$share/locale/$lang/LC_MESSAGES"
+    for file in "$kdesrc/po/$lang/"*.po;do
+        [[ -f "$file" ]] || continue
+        msgfmt "$file" -o "$share/locale/$lang/LC_MESSAGES/$(basename "$file" .po).mo"
+    done
+done
+printf '[Desktop Entry]\nType=Application\nName=Legacy Mobile Data\nHidden=true\n' >"$share/applications/org.xperia.MobileData.desktop"
+update-desktop-database "$share/applications"
+grep -Fqx "x-scheme-handler/tel=org.kde.plasma.dialer.desktop;" "$share/applications/mimeinfo.cache"
+if [[ $kind == test ]]; then install -m755 "$mm/obj/xperia-imsa" "$mm/obj/xperia-observe" "$x/"; install -m755 "$src/telephony/check" "$x/mm-check";fi
+ims=$X/packages/xperia-ims
+install -m755 "$X/build/rust/$series/xperia-ims" "$b/sony-radio/"
+install -m755 "$ims/sim-ready" "$b/sony-radio/"
+install -m644 "$ims/LICENSE" "$b/sony-radio/xperia-ims.LICENSE"
+install -m644 "$ims/xperia-ims.service" "$u/"
+install -d "$u/ModemManager.service.wants"
+ln -s ../xperia-ims.service "$u/ModemManager.service.wants/"
+# WirePlumber's generic MM hook switches UCM before the calibrated Xperia
+# receiver can be enabled and can restore media before DSP teardown. Let the
+# session agent own both transitions. Limit this setting to this boot image.
+install -Dm644 "$src/telephony/90-xperia-voice.conf" "$b/voice-policy/wireplumber/wireplumber.conf.d/90-xperia-voice.conf"

@@ -1,0 +1,18 @@
+# One controlled development trial. Never include the installer in public images.
+(
+    cd "$X/build/pkgs"
+    sha256sum --quiet -c "$src/wlan/login.sha256"
+    for file in kwallet-pam-6.8.4-1-aarch64.pkg.tar.xz plasma-login-manager-6.8.4-1-aarch64.pkg.tar.xz;do
+        gpgv --keyring "$X/build/keyrings/archlinuxarm.bin" "$file.sig" "$file"
+        install -m644 "$file" "$file.sig" "$x/"
+    done
+    install -m644 "$src/wlan/"{login.conf,login.sha256} "$x/"
+    install -m755 "$src/wlan/"{login-prepare,login-report} "$x/"
+    install -m644 "$src/wlan/login.service" "$u/pdx234-session.service"
+    for unit in plasma-login-kwin_wayland plasma-kwin_wayland;do
+        install -Dm644 "$src/wlan/login-kwin.conf" "$b/systemd/user/$unit.service.d/80-pdx234.conf"
+    done
+)
+install -Dm644 "$src/wlan/kscreenlockerrc" "$b/login-policy/kscreenlockerrc"
+install -m755 "$src/wlan/login-compositor" "$x/"
+install -Dm644 "$src/wlan/login-compositor.conf" "$b/systemd/user/plasma-kwin_wayland.service.d/85-login.conf"

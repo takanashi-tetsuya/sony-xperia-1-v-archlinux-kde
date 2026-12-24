@@ -1,0 +1,38 @@
+--- a/arch/arm64/boot/dts/qcom/sm8550-sony-xperia-yodo-pdx234.dts
++++ b/arch/arm64/boot/dts/qcom/sm8550-sony-xperia-yodo-pdx234.dts
+@@ -272,6 +272,22 @@
+ 			};
+ 		};
+ 
++		speaker-feedback-dai-link {
++			link-name = "Senary MI2S Capture";
++
++			cpu {
++				sound-dai = <&q6apmbedai SENARY_MI2S_TX>;
++			};
++
++			codec {
++				sound-dai = <&cs35l45_l 0>, <&cs35l45_r 0>;
++			};
++
++			platform {
++				sound-dai = <&q6apm>;
++			};
++		};
++
+ 		va-capture-dai-link {
+ 			link-name = "VA Capture";
+ 
+@@ -1075,6 +1091,12 @@
+ 		/* Sony machine_dlkm: WSA is interface 5, PRM clock 0x10b. */
+ 		clocks = <&q6prmcc LPASS_CLK_ID_QUI_MI2S_IBIT LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
+ 		clock-names = "bclk";
++	};
++	dai@94 {
++		reg = <SENARY_MI2S_TX>;
++		/* Sony machine_dlkm: WSA is interface 5, PRM clock 0x10b. */
++		clocks = <&q6prmcc LPASS_CLK_ID_QUI_MI2S_IBIT LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
++		clock-names = "bclk";
+ 	};
+ };
+ 

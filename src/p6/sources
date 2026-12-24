@@ -1,0 +1,18 @@
+#!/bin/bash
+# Populate only a caller-owned scratch directory. No PR checkout or global symlinks.
+set -euo pipefail
+root=$(realpath -e "$1")
+sources=${D:?source src/env}/candidate/fingerprint
+for name in QCBOR quic-teec; do
+    case "$name" in
+        QCBOR) hash=1cc5aa0693bb22d1b94d3dcc8ab9995bfdc7da6c89e3c4810a46944806936cf3 ;;
+        quic-teec) hash=887ace80e98c0dc67163a44fdd280c9a9cf0e46a9671ebf33643def261fc405a ;;
+    esac
+    archive=$sources/$name.tar.gz
+    echo "$hash  $archive" | sha256sum --quiet -c -
+    mkdir "$root/$name"
+    tar --strip-components=1 -C "$root/$name" -xf "$archive"
+done
+for path in sony16-src minkipc progress/fprintd_1.94.5.orig.tar.bz2; do
+    ln -s "$(realpath -e "$sources/$path")" "$root/${path##*/}"
+done

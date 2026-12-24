@@ -1,0 +1,9 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+root=$PWD/../../build/mm/root
+inc=$root/usr/include
+lib=$root/usr/lib
+aarch64-linux-gnu-gcc -O2 -Wall -Werror -I"$inc"/libqmi-glib -I"$inc"/libqrtr-glib -I"$inc"/glib-2.0 -I"$lib/glib-2.0/include" -Wl,--allow-shlib-undefined -L"$lib" --sysroot="$root" uim.c -o ../../build/mm/obj/xperia-uim -lqmi-glib -lqrtr-glib -lgio-2.0 -lgobject-2.0 -lglib-2.0
+aarch64-linux-gnu-gcc -DPROBE_IMS -O2 -Wall -Werror -I"$inc"/libqmi-glib -I"$inc"/libqrtr-glib -I"$inc"/glib-2.0 -I"$lib/glib-2.0/include" -Wl,--allow-shlib-undefined -L"$lib" --sysroot="$root" uim.c -o ../../build/mm/obj/xperia-imsa -lqmi-glib -lqrtr-glib -lgio-2.0 -lgobject-2.0 -lglib-2.0
+aarch64-linux-gnu-gcc -DOBSERVE_VOICE -O2 -Wall -Werror -I"$inc"/libqmi-glib -I"$inc"/libqrtr-glib -I"$inc"/glib-2.0 -I"$lib/glib-2.0/include" -Wl,--allow-shlib-undefined -L"$lib" --sysroot="$root" uim.c -o ../../build/mm/obj/xperia-observe -lqmi-glib -lqrtr-glib -lgio-2.0 -lgobject-2.0 -lglib-2.0

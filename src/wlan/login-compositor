@@ -1,0 +1,25 @@
+#!/bin/bash
+# Preserve the packaged KWin command and mobile search paths. Never modify HOME.
+set -u
+modules=$(dirname "$(dirname "$(readlink -f "$0")")")
+verified_login() {
+    local sid
+    [[ $(id -un) == xperia ]] || return 1
+    sid=$(loginctl show-seat seat0 -p ActiveSession --value) || return 1
+    [[ $sid =~ ^[a-zA-Z0-9]+$ ]] || return 1
+    local props
+    props=$(loginctl show-session "$sid" -p User -p Service -p Type -p Active) || return 1
+    for field in User=1000 Service=plasmalogin Type=wayland Active=yes; do
+        grep -Fxq "$field" <<<"$props" || return 1
+    done
+}
+if [[ $(pacman -Q plasma-mobile 2>/dev/null) == 'plasma-mobile 6.8.4-1' &&
+      -r "$modules/plasma-data/kwin/effects/mobiletaskswitcher/metadata.json" ]]; then
+    export XDG_DATA_DIRS="$modules/plasma-data:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+    echo 'pdx234-kwin: task overlay'
+fi
+if verified_login && [[ -r "$modules/login-policy/kscreenlockerrc" ]]; then
+    export XDG_CONFIG_DIRS="$modules/login-policy:${XDG_CONFIG_DIRS:-/etc/xdg}"
+    echo 'pdx234-kwin: password session'
+fi
+exec /usr/bin/kwin_wayland_wrapper --xwayland

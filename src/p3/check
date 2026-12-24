@@ -1,0 +1,29 @@
+#!/bin/bash
+set -eu
+export LC_ALL=C
+case "$1" in
+  sensor-retry) systemctl restart iio-sensor-proxy; sleep 1 ;;
+  sensor-logs) journalctl -b -u iio-sensor-proxy -o short-monotonic --no-pager |grep -iE "ssc|sensor|qrtr|qmi|failed|error|device|adsp" |grep -viE "sent by driver|changed|measurement|raw data" |cut -c1-195 |tail -55; exit ;;
+  sensor-status)
+    cut -d' ' -f1 /proc/uptime
+    for u in steinerd iio-sensor-proxy hexagonrpcd@adsp pdx234-session; do
+      echo "$u" $(systemctl show -p LoadState,ActiveState,Result,NRestarts --value "$u.service")
+    done
+    pid=$(systemctl show iio-sensor-proxy -p MainPID --value)
+    if [[ "$pid" -gt 0 ]]; then
+        readlink "/proc/$pid/exe" || true
+        grep -oE '/usr/lib/libssc.so[^ ]*' "/proc/$pid/maps" |sort -u || true
+    fi
+    if pgrep -x steinerd >/dev/null;then echo 'legacy process found';fi
+    pacman -Q iio-sensor-proxy libssc steinerd 2>/dev/null || true
+    for d in /sys/class/misc/fastrpc-adsp*; do
+      [[ -d $d ]] || continue
+      echo "${d##*/}"
+      udevadm info -q property -p "$d" |grep -E '^(IIO_SENSOR_PROXY_TYPE|ACCEL_MOUNT_MATRIX)=' || true
+    done
+    qrtr-lookup|awk '$1==400 {print "SSC service", $4,$5}'
+    journalctl -b -u iio-sensor-proxy -n25 --no-pager -o cat|grep -vE 'sent by driver|qrtr|Sensor changes'|cut -c1-174
+    runuser -u xperia -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus WAYLAND_DISPLAY=wayland-0 kscreen-doctor -o 2>/dev/null|grep -iE 'auto|rotation|orient|sensor'|cut -c1-160 || true
+    ;;
+esac
+exec /usr/bin/python3 -IBu "$(dirname "$0")/sensor-probe.py" "$1"

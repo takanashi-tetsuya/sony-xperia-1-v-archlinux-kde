@@ -1,0 +1,12 @@
+install -m755 "$src/wlan/prepare" "$x/wlan-prepare"
+install -Dm644 "$src/wlan/80-xperia-wlan.conf" "$u/NetworkManager.service.d/80-xperia-wlan.conf"
+if [[ $kind == dev ]]; then
+    (
+        cd "$X/build/pkgs"
+        sha256sum --quiet -c "$src/wlan/wallet.sha256"
+        pkg=kwalletmanager-26.12.0-1-aarch64.pkg.tar.xz
+        gpgv --keyring "$X/build/keyrings/archlinuxarm.bin" "$pkg.sig" "$pkg"
+        install -m644 "$pkg" "$pkg.sig" "$src/wlan/wallet.sha256" "$x/"
+        install -m755 "$src/wlan/manager" "$x/install-wallet-manager"
+    )
+fi

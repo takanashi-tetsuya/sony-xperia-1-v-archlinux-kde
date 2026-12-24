@@ -1,0 +1,17 @@
+pkgname=pdx234-hardware
+pkgver=1
+pkgrel=1
+pkgdesc='Local Xperia ET617 stack and Qualcomm slot utility for matched PDX234 boot images'
+arch=(aarch64)
+license=(LicenseRef-Local)
+depends=(fprintd libfprint systemd)
+options=(!strip !debug !lto)
+# Input files come from the release-verified boot tree. No TA, template or key.
+package() {
+    local path
+    while read -r path; do
+        install -Dm"$(stat -c %a "$startdir/input/$path")" \
+            "$startdir/input/$path" "$pkgdir/usr/lib/pdx234-hardware/$path"
+    done < "$startdir/files"
+    install -Dm644 "$startdir/sha256" "$pkgdir/usr/lib/pdx234-hardware/sha256"
+}

@@ -1,0 +1,54 @@
+--- a/host/internal.h
++++ b/host/internal.h
+@@ -12,0 +13 @@
++bool mhi_pdx234_resume(struct mhi_controller *cntrl);
+--- a/host/pm.c
++++ b/host/pm.c
+@@ -14,0 +15,2 @@
++#include <linux/of.h>
++#include <linux/pci.h>
+@@ -15,0 +18 @@
++#include <linux/suspend.h>
+@@ -168,0 +172,16 @@
++/* Only poll more often for the Xperia Wi-Fi endpoint during s2idle.
++ * Keep the timeouts, reset sequence and synchronous mission-mode wait.
++ */
++bool mhi_pdx234_resume(struct mhi_controller *cntrl)
++{
++	struct device *dev = cntrl->cntrl_dev;
++	struct pci_dev *pdev;
++
++	if (pm_suspend_target_state != PM_SUSPEND_TO_IDLE || !dev_is_pci(dev))
++		return false;
++
++	pdev = to_pci_dev(dev);
++	return pdev->vendor == 0x17cb && pdev->device == 0x1107 &&
++	       of_machine_is_compatible("sony,pdx234");
++}
++
+@@ -175 +194 @@
+-	u32 interval_us = 25000; /* poll register field every 25 milliseconds */
++	u32 interval_us = mhi_pdx234_resume(mhi_cntrl) ? 5000 : 25000;
+@@ -184,0 +204,2 @@
++	if (interval_us == 5000)
++		printk_ratelimited(KERN_DEBUG "pdx234-wlan phase mhi-ready-wait\n");
+@@ -203,0 +225,2 @@
++	if (interval_us == 5000)
++		printk_ratelimited(KERN_DEBUG "pdx234-wlan phase mhi-ready\n");
+@@ -1147 +1170 @@
+-	u32 interval_us = 25000; /* poll register field every 25 milliseconds */
++	u32 interval_us = mhi_pdx234_resume(mhi_cntrl) ? 5000 : 25000;
+--- a/host/boot.c
++++ b/host/boot.c
+@@ -539,0 +540,2 @@
++	if (mhi_pdx234_resume(mhi_cntrl))
++		printk_ratelimited(KERN_DEBUG "pdx234-wlan phase mhi-bhi-start\n");
+@@ -555,0 +558,2 @@
++	if (mhi_pdx234_resume(mhi_cntrl))
++		printk_ratelimited(KERN_DEBUG "pdx234-wlan phase mhi-bhi-done\n");
+@@ -626,0 +631,2 @@
++	if (mhi_pdx234_resume(mhi_cntrl))
++		printk_ratelimited(KERN_DEBUG "pdx234-wlan phase mhi-amss-start\n");
+@@ -629,0 +636,2 @@
++	if (mhi_pdx234_resume(mhi_cntrl))
++		printk_ratelimited(KERN_DEBUG "pdx234-wlan phase mhi-amss-end\n");

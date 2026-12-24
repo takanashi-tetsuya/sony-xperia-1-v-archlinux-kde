@@ -1,0 +1,25 @@
+#!/bin/bash
+# Fetch only the three packages from the matching ALARM snapshot.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+key=$PWD/build/keyrings/archlinuxarm.bin
+lock=$PWD/src/platform/biometrics.sha256
+cd build/pkgs
+tmp=$(mktemp -d "$PWD/biometrics.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+while read -r hash pkg; do
+    [[ $pkg =~ ^(fprintd|libfprint|libgusb)-[0-9.-]+-aarch64.pkg.tar.xz$ ]]
+    if [[ ! -e $pkg && ! -e $pkg.sig ]];then
+        (
+            cd "$tmp"
+            for file in "$pkg" "$pkg.sig";do
+                curl -fsSL --proto '=https' --max-time 60 -o "$file" "https://de3.mirror.archlinuxarm.org/aarch64/extra/$file"
+            done
+            echo "$hash  $pkg" | sha256sum --quiet -c -
+            gpgv --keyring "$key" "$pkg.sig" "$pkg"
+            mv -n "$pkg" "$pkg.sig" ..
+        )
+    fi
+    echo "$hash  $pkg" | sha256sum --quiet -c -
+    gpgv --keyring "$key" "$pkg.sig" "$pkg"
+done <"$lock"

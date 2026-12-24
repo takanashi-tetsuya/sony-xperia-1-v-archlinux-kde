@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Verify against a local Git object database without touching its working tree.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+if [[ $# != 2 ]]; then
+    echo "usage: $0 linux-perpetua|linux-mainline-dts|plasma-nm /path/to/checkout" >&2
+    exit 2
+fi
+case "$1" in
+linux-perpetua)
+    base=3f760a0959937f11f4a8e52587633eee51fa2f71
+    tree=85776b9a0a18d4ee7a411c0e12c68ba1b20dd4ec ;;
+linux-mainline-dts)
+    base=457855803966543b2fa0d6407e87df50820ec572
+    tree=ce44e19b7cab9b425b9fafdbd05ae4534188b774 ;;
+plasma-nm)
+    base=2449f28249c3cfa57edb7e5b2920faedf4b8edf8
+    tree=c95c37dced2217175be996d30885667d9c234283 ;;
+*) echo "Unknown patch set" >&2; exit 2 ;;
+esac
+cd "$2"
+git cat-file -e "$base^{commit}"
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir "$tmp/objects"
+objects=$(git rev-parse --path-format=absolute --git-path objects)
+export GIT_INDEX_FILE="$tmp/index" GIT_OBJECT_DIRECTORY="$tmp/objects"
+export GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects"
+git read-tree "$base"
+git apply --cached --whitespace=nowarn "$here/patches/$1.patch"
+result=$(git write-tree)
+[[ $result == "$tree" ]] || { echo "Tree mismatch: $result" >&2; exit 1; }
+if [[ $1 == linux-perpetua ]]; then
+    dts=sm8550-sony-xperia-yodo-pdx234.dts
+    git show "$tree:arch/arm64/boot/dts/qcom/$dts" | cmp - "$here/patches/$dts"
+fi
+printf '%s OK  %s\n' "$1" "$tree"

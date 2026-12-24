@@ -1,0 +1,30 @@
+#!/bin/bash
+# Isolated Kbuild output. Keep the validated boot kernel and its recovery path intact.
+set -euo pipefail
+source src/env
+here=$X/packages/xperia-audio/feedback
+cache=$X/build/boot-kernel
+source_dir=$(realpath "$cache/obj/source")
+out=$X/build/vmon/obj
+export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LOCALVERSION=-pdx234-p0
+export KBUILD_BUILD_USER=builder KBUILD_BUILD_HOST=pdx234 KBUILD_BUILD_VERSION=1 LC_ALL=C
+export KBUILD_BUILD_TIMESTAMP="$(git -C "$X/build/stock-local/kernel/source" show -s --format=%cD a9bd7410e)"
+(cd "$cache" && sha256sum -c --quiet inputs.sha256)
+mkdir -p "$X/build/vmon"
+test -d "$out" || cp -a --reflink=auto "$cache/obj" "$out"
+base=arch/arm64/boot/dts/qcom/sm8550-sony-xperia-yodo-pdx234
+patch -s --fuzz=0 -o "$out/feedback.dts" "$source_dir/$base.dts" < "$here/board.patch"
+gcc -E -nostdinc -I "$source_dir/scripts/dtc/include-prefixes" -I "$source_dir/arch/arm64/boot/dts/qcom" \
+    -undef -D__DTS__ -x assembler-with-cpp "$out/feedback.dts" > "$out/feedback.pp"
+"$out/scripts/dtc/dtc" -q -I dts -O dtb -o "$out/feedback.dtb" -b 0 "$out/feedback.pp"
+cp "$out/feedback.dtb" "$out/$base.dtb"
+touch "$out/.builtin-dtbs.S"
+make -s -C "$source_dir" O="$out" -j12 Image
+cmp "$out/feedback.dtb" "$out/$base.dtb"
+python3 -ISB - "$out" <<'PY'
+import sys
+from pathlib import Path
+o = Path(sys.argv[1])
+assert (o/'arch/arm64/boot/Image').read_bytes().count((o/'feedback.dtb').read_bytes()) == 1
+PY
+cmp "$cache/obj/.config" "$out/.config"

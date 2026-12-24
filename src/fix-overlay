@@ -1,0 +1,9 @@
+#!/bin/bash
+set -eu
+here=/usr/lib/modules/$(uname -r)/libexec
+[[ -f /etc/pdx234-ready && $(findmnt -n -o FSROOT /) == /arch-pdx234 ]]
+while IFS= read -r entry; do
+  [[ $entry == /etc || $entry == /etc/* || $entry == /usr || $entry == /usr/* ]] || exit 1
+  [[ ! -L $entry && -O $entry && $(realpath -e "$entry") == "$entry" ]] || exit 1
+  chmod go-w "$entry"
+done < "$here/overlay-modes"

@@ -1,0 +1,17 @@
+# The installed root points both UCM lookup paths into this boot's pdx234-ucm.
+xa=$X/packages/xperia-audio
+install -d "$b/pdx234-ucm"
+install -m644 "$xa"/ucm/*.conf "$b/pdx234-ucm/"
+install -m644 "$xa/LICENSE" "$b/pdx234-ucm/LICENSE"
+install -m755 "$xa"/{speaker-cal.py,speaker-limit,install-limit} "$x/"
+install -m644 "$xa/systemd/pdx234-speaker-limit.service" "$x/"
+install -m644 "$xa/systemd/pdx234-audio.service" "$u/"
+install -Dm644 "$xa/systemd/50-udev-restores.conf" "$u/alsa-restore.service.d/50-udev-restores.conf"
+wp=$b/voice-policy/wireplumber
+install -Dm644 "$xa/wireplumber/51-xperia.conf" "$wp/wireplumber.conf.d/51-xperia.conf"
+ln -s /usr/share/wireplumber/wireplumber.conf "$wp/wireplumber.conf"
+ln -s /usr/share/wireplumber/wireplumber.conf.d/alsa-vm.conf "$wp/wireplumber.conf.d/alsa-vm.conf"
+bash -n "$x/install-limit"
+if [[ $kind == test ]];then
+    install -m644 "$src/p5/check.py" "$x/audio-check.py"
+fi

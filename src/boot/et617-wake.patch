@@ -1,0 +1,77 @@
+--- a/drivers/misc/tee-fp.c
++++ b/drivers/misc/tee-fp.c
+@@ -161,6 +161,13 @@
+ 	}
+ 	if (device_may_wakeup(fp->dev))
+ 		pm_wakeup_event(fp->dev, 3000);
++	/* A parked Egis worker is waiting on its control pipe. This IRQ
++	 * only wakes the host. The level stays asserted until the worker
++	 * rearms after UNPARK and services the sensor through the TEE.
++	 * Do not leave a stale completion on the nonblocking data fd.
++	 */
++	if (fp->level_high && READ_ONCE(fp->parked))
++		return IRQ_HANDLED;
+ 	atomic_inc(&fp->sequence);
+ 	wake_up_interruptible(&fp->wait);
+ 	return IRQ_HANDLED;
+@@ -428,7 +435,11 @@
+ 		devm_free_irq(dev, fp->irq, fp);
+ 		goto fail;
+ 	}
+-	device_init_wakeup(dev, device_property_read_bool(dev, "wakeup-source"));
++	/* The shipped pdx234 DTB predates wakeup-source on this node.
++	 * TLMM 40 is connected to PDC 77. Keep other boards opt-in.
++	 */
++	device_init_wakeup(dev, device_property_read_bool(dev, "wakeup-source") ||
++			   (fp->level_high && of_machine_is_compatible("sony,pdx234")));
+ 	platform_set_drvdata(pdev, fp);
+ 	return 0;
+  fail:
+@@ -464,6 +475,14 @@
+ 			if (!fp->parked || atomic_read(&fp->armed)) {
+ 				ret = -EBUSY;
+ 			} else {
++				if (device_may_wakeup(dev)) {
++					ret = enable_irq_wake(fp->irq);
++					if (ret)
++						goto out;
++					fp->suspended_wakeup = true;
++					atomic_set(&fp->armed, 1);
++					enable_irq(fp->irq);
++				}
+ 				clk_bulk_disable_unprepare(fp->num_clks, fp->clks);
+ 				fp->suspended_powered = true;
+ 			}
+@@ -482,6 +501,7 @@
+ 			fp->suspended_powered = true;
+ 		}
+ 	}
++out:
+ 	mutex_unlock(&fp->lock);
+ 	return ret;
+ }
+@@ -492,6 +512,16 @@
+ 	int ret = 0;
+ 
+ 	mutex_lock(&fp->lock);
++	/* Balance the temporary enable even for timer/power-key wakes.
++	 * Leave the line masked until the worker resumes its normal wait.
++	 */
++	if (fp->level_high && fp->suspended_wakeup) {
++		tee_fp_disarm(fp);
++		ret = disable_irq_wake(fp->irq);
++		if (ret)
++			goto out;
++		fp->suspended_wakeup = false;
++	}
+ 	if (fp->suspended_wakeup) {
+ 		ret = clk_bulk_prepare_enable(fp->num_clks, fp->clks);
+ 		if (!ret) {
+@@ -507,6 +537,7 @@
+ 			fp->suspended_powered = false;
+ 		}
+ 	}
++out:
+ 	mutex_unlock(&fp->lock);
+ 	return ret;
+ }

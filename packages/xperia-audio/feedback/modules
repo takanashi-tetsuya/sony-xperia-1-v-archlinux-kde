@@ -1,0 +1,31 @@
+#!/bin/bash
+set -euo pipefail
+source src/env
+here=$X/packages/xperia-audio/feedback
+out=$X/build/vmon
+k=$X/build/boot-kernel/obj
+soc=$k/source/sound/soc
+variant=
+if [[ ${1:-} == vi ]]; then variant=vi/; fi
+mod=$out/${variant}modules
+mkdir -p "$mod"
+for f in codecs/cs35l45.c qcom/sc8280xp.c; do
+    patchdir=$here
+    if [[ $f == codecs/* && -n $variant ]]; then
+        patchdir=$here/vi
+        cp "$patchdir/owner.c" "$mod/"
+    fi
+    patch -s --fuzz=0 -o "$mod/${f##*/}" "$soc/$f" <"$patchdir/${f##*/}.patch"
+done
+cp "$soc/codecs/cs35l45-tables.c" "$mod/"
+cat >"$mod/Makefile" <<EOF
+ccflags-y := -I$soc/codecs -I$soc/qcom
+obj-m := snd-soc-cs35l45.o snd-soc-sc8280xp.o
+snd-soc-cs35l45-y := cs35l45.o cs35l45-tables.o
+snd-soc-sc8280xp-y := sc8280xp.o
+EOF
+make -s -C "$k" M="$mod" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LOCALVERSION=-pdx234-p0 W=1 modules
+for name in snd-soc-cs35l45 snd-soc-sc8280xp; do
+    aarch64-linux-gnu-strip --strip-debug -o "$out/${variant}$name.ko" "$mod/$name.ko"
+    zstd -qf "$out/${variant}$name.ko"
+done

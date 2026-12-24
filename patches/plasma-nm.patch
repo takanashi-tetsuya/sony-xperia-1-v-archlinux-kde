@@ -1,0 +1,21 @@
+diff --git a/kcms/kcm_wifi_mobile/ui/main.qml b/kcms/kcm_wifi_mobile/ui/main.qml
+index 3640b478663ffdff3e3b2fde456938bd7f1e63c4..a7f38a5fababa0f72bf8d371d6f5b0aeaf5d51d3 100644
+--- a/kcms/kcm_wifi_mobile/ui/main.qml
++++ b/kcms/kcm_wifi_mobile/ui/main.qml
+@@ -48,13 +48,13 @@ SimpleKCM {
+         showSavedMode: false
+     }
+ 
+-    Component.onCompleted: handler.requestScan()
+-
+     Timer {
+         id: scanTimer
+         interval: 10200
+         repeat: true
+-        running: parent.visible
++        // The page stays visible while its window is in the background.
++        running: root.visible && root.Window.active
++        triggeredOnStart: true
+ 
+         onTriggered: handler.requestScan()
+     }

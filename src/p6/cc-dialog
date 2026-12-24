@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+sdk="$X/build/mm/root"
+inc="$sdk/usr/include"
+lib="$sdk/usr/lib"
+fp="$X/packages/xperia-fingerprint"
+out=${PDX234_FP_OUT:-$X/build/p6}
+mkdir -p "$out/dialog-deps"
+for pkg in "$X"/build/payload/{libb2,md4c,double-conversion}-*.pkg.tar.xz;do
+    tar -xf "$pkg" -C "$out/dialog-deps" --wildcards "usr/lib/*.so*"
+done
+flags=(-std=c++20 -Wall -Wextra -Werror -Wl,-z,now,-z,relro -fPIC -pie -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Os -isystem "$inc/KF6/KWidgetsAddons")
+"$X/src/p6/cxx" --sysroot="$sdk" "${flags[@]}" -isystem "$inc/qt6" -isystem "$inc/qt6/QtCore" -isystem "$inc/qt6/QtGui" -isystem "$inc/qt6/QtWidgets" \
+    "$fp/kde-enroll-auth.cpp" -L"$lib" -Wl,-rpath-link,"$lib:$T/sysroot/usr/lib:$out/dialog-deps/usr/lib" -lKF6WidgetsAddons -lQt6Widgets -lQt6Gui -lQt6Core -o "$out/kde-enroll-auth"
+readelf -h "$out/kde-enroll-auth"|grep -F AArch64
+g++ "${flags[@]}" -UNDEBUG "$fp/test-kde-dialog.cpp" -l:libKF6WidgetsAddons.so.6 $(pkg-config --cflags --libs Qt6Widgets) -o "$out/test-kde-dialog"
+QT_QPA_PLATFORM=offscreen timeout 12 "$out/test-kde-dialog"

@@ -1,0 +1,11 @@
+[Unit]
+Description=Use ET617 touch wait for the Plasma fingerprint worker
+Before=pdx234-session.service
+After=local-fs.target
+ConditionPathExists=!/etc/pam.d/kde-fingerprint
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/modules/%v/libexec/xperia-kde-touch
+TimeoutStartSec=8

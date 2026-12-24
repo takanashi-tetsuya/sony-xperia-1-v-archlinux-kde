@@ -1,0 +1,23 @@
+#!/bin/bash
+set -eu
+user=(runuser -u xperia -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus)
+if [[ $1 == haptic-pulse ]];then
+    [[ $(loginctl show-session "$(loginctl show-seat seat0 -p ActiveSession --value)" -p Name --value) == xperia ]]
+    exec "${user[@]}" busctl --user call org.sigxcpu.Feedback /org/sigxcpu/Feedback org.sigxcpu.Feedback.Haptic Vibrate 'sa(du)' org.kde.plasmashell 1 0.22 110
+fi
+systemctl show hapticd.service -p ActiveState -p LoadState
+"${user[@]}" systemctl --user show xperia-feedbackd -p ActiveState -p Result -p NRestarts
+"${user[@]}" busctl --user list --no-legend |awk '$1=="org.sigxcpu.Feedback" {print $1,$2,$3}'
+"${user[@]}" busctl --user introspect org.sigxcpu.Feedback /org/sigxcpu/Feedback org.sigxcpu.Feedback.Haptic |grep Vibrate || true
+for f in /sys/class/input/event*/device/name;do
+    [[ $(cat "$f") == cs40l25-haptics ]] || continue
+    ev=${f%/device/name}; ev=${ev##*/}
+    echo "actuator $ev"
+    udevadm info -q property -n "/dev/input/$ev" |grep -E '^(FEEDBACKD_TYPE|TAGS|CURRENT_TAGS|ID_INPUT)=' || true
+    "${user[@]}" test -w "/dev/input/$ev" && echo 'seat has access'
+    for pid in $(pgrep -x feedbackd); do
+        find "/proc/$pid/fd" -lname "/dev/input/$ev" -printf 'feedbackd actuator open\n'
+    done
+done
+journalctl -b _SYSTEMD_USER_UNIT=xperia-feedbackd.service --no-pager -o cat -n12|grep -Ei 'error|warning|fail|vibra|rumble|theme|missing|not found'|cut -c1-160 || true
+journalctl -k -b --no-pager -o cat -g 'cs40l25.*(error|failed|timeout|Firmware 0x)' -n5|cut -c1-145

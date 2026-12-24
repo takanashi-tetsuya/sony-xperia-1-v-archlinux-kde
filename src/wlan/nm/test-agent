@@ -1,0 +1,74 @@
+#!/bin/bash
+# Exercise the added request lifecycle with a real GLib event loop.
+set -euo pipefail
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -f "$tmp/test"; rmdir "$tmp"' EXIT
+{
+cat <<'C'
+#include <glib.h>
+#define NM_AUTH_SUBJECT_TYPE_INTERNAL 1
+#define nm_auth_subject_get_subject_type(x) (x)
+#define NM_SETTING_WIRELESS_SECURITY_SETTING_NAME "802-11-wireless-security"
+#define NM_SECRET_AGENT_GET_SECRETS_FLAG_USER_REQUESTED 4
+#define NM_SECRET_AGENT_GET_SECRETS_FLAG_REQUEST_NEW 2
+#define NM_SECRET_AGENT_GET_SECRETS_FLAG_ONLY_SYSTEM 8
+#define NM_SECRET_AGENT_GET_SECRETS_FLAG_NO_ERRORS 16
+#define nm_log_info(domain, message) ((void) 0)
+typedef struct {
+    guint idle_id;
+    gboolean waiting_agent, pending;
+    int subject;
+    struct { struct { const char *setting_name; guint flags; } get; } con;
+} Request;
+static int calls;
+static void request_next_agent(Request *req) {
+    g_assert_false(req->waiting_agent);
+    g_assert_cmpuint(req->idle_id, ==, 0);
+    ++calls;
+}
+C
+sed -n '/^+static gboolean$/,/^+}$/s/^+//p' agent.patch
+echo 'static void registered(Request *req) { req->pending = TRUE;'
+sed -n '/^+    if (req->waiting_agent)/,/^+    }$/s/^+//p' agent.patch
+echo '} static gboolean queued(Request *req) {'
+sed -n '/^+        if (!req->pending$/,/^+        }$/s/^+//p' agent.patch
+cat <<'C'
+    return FALSE;
+out:
+    return TRUE;
+}
+int main(void)
+{
+    Request req = {.subject=1, .con.get.setting_name=NM_SETTING_WIRELESS_SECURITY_SETTING_NAME};
+    for (int flag=2; flag<=16; flag*=2) {
+        req.con.get.flags=flag;
+        g_assert_false(queued(&req));
+    }
+    req.con.get.flags=0;
+    req.subject=0;
+    g_assert_false(queued(&req));
+    req.subject=1;
+    req.con.get.setting_name="vpn";
+    g_assert_false(queued(&req));
+    req.con.get.setting_name=NM_SETTING_WIRELESS_SECURITY_SETTING_NAME;
+    g_assert_true(queued(&req));
+    registered(&req);
+    registered(&req);
+    g_assert_cmpint(calls, ==, 0);
+    g_main_context_iteration(NULL, FALSE);
+    g_assert_cmpint(calls, ==, 1);
+    g_assert_false(queued(&req));
+    req.pending=FALSE;
+    Request cancelled=req;
+    g_assert_true(queued(&cancelled));
+    g_assert_true(g_source_remove(cancelled.idle_id));
+    g_assert_true(queued(&req));
+    g_main_context_iteration(NULL, TRUE);
+    g_assert_cmpint(calls, ==, 2);
+    g_assert_cmpuint(req.idle_id, ==, 0);
+}
+C
+} | cc -Wall -Wextra -Werror -x c - -o "$tmp/test" $(pkg-config --cflags --libs glib-2.0)
+"$tmp/test"
+echo 'Automatic agent wait, early registration, cancellation and expiry OK'

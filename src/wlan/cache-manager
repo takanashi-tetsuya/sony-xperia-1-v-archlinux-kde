@@ -1,0 +1,22 @@
+#!/bin/bash
+# Cache a local copy from the matching ALARM repository, never install on the host.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+src=$PWD/src/wlan
+key=$PWD/build/keyrings/archlinuxarm.bin
+dir=$PWD/build/pkgs
+pkg=kwalletmanager-26.12.0-1-aarch64.pkg.tar.xz
+if (cd "$dir"; sha256sum --quiet -c "$src/wallet.sha256" && gpgv --keyring "$key" "$pkg.sig" "$pkg"); then
+    exit 0
+fi
+# Leave an inconsistent pre-existing cache for inspection.
+[[ ! -e $dir/$pkg && ! -e $dir/$pkg.sig ]] || exit 1
+tmp=$(mktemp -d "$dir/wallet.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+cd "$tmp"
+for file in "$pkg" "$pkg.sig"; do
+    curl -fsSL --proto '=https' --max-time 90 --output "$file" "https://de3.mirror.archlinuxarm.org/aarch64/extra/$file"
+done
+sha256sum --quiet -c "$src/wallet.sha256"
+gpgv --keyring "$key" "$pkg.sig" "$pkg"
+mv -n "$pkg" "$pkg.sig" "$dir/"

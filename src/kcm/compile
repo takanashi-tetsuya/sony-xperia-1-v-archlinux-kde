@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+source "$(dirname "$0")/../env"
+s="$X/build/sys/usr"
+if [[ ! -d $s/include/KF6 ]];then
+  mkdir -p "$X/build/sys"
+  for p in "$X"/build/payload/{kcmutils,kcoreaddons,qt6-base,qt6-declarative}-[0-9]*;do
+    tar xf "$p" -C "$X/build/sys" --wildcards 'usr/include/*' 'usr/lib/lib*.so*'
+  done
+fi
+cross=$D/candidate/fingerprint/cross/usr
+g=$cross/bin/aarch64-linux-gnu-g++-15
+mkdir -p "$X/build/cellular"
+cd "$X/build/cellular"
+cp "$X/src/kcm/"{cellular.cpp,main.qml,network.json} .
+echo '<RCC><qresource prefix="/kcm/kcm_cellular_network"><file>main.qml</file></qresource></RCC>' >kcm.qrc
+incs=(-I"$s"/include/KF6/{KCMUtilsCore,KCMUtilsQuick,KCMUtils,KCoreAddons} -I"$s"/include/qt6 -I"$s"/include/qt6/{QtCore,QtDBus,QtQml,QtQmlIntegration,QtGui,QtQuick,QtWidgets})
+/usr/lib/qt6/libexec/moc "${incs[@]}" cellular.cpp -o cellular.moc
+/usr/lib/qt6/libexec/rcc kcm.qrc -o qrc.cpp
+"$g" -B/usr/aarch64-linux-gnu/lib/ -B/usr/aarch64-linux-gnu/bin/ -isystem /usr/aarch64-linux-gnu/include -B/usr/lib/gcc-cross/aarch64-linux-gnu/15/ -I"$cross"/aarch64-linux-gnu/include/c++/15 -I"$cross"/aarch64-linux-gnu/include/c++/15/aarch64-linux-gnu -std=c++20 -shared -O2 -fPIC -Wall "${incs[@]}" -o kcm_cellular_network.so cellular.cpp qrc.cpp -L"$s/lib" -lKF6KCMUtilsQuick -lKF6KCMUtilsCore -lKF6CoreAddons -lQt6DBus -lQt6Core -L/usr/aarch64-linux-gnu/lib -Wl,-z,defs -Wl,-z,relro,-z,now -Wl,-l:libstdc++.so.6
+aarch64-linux-gnu-readelf -d kcm_cellular_network.so|grep NEEDED

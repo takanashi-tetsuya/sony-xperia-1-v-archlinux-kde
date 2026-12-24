@@ -1,0 +1,30 @@
+#!/bin/bash
+# Run the Arch ARM aplay and the Android dependency lister. No device access.
+set -euo pipefail
+source "$(dirname "$0")/../env"
+[[ ${1:-} =~ ^(dev|test|clean)[1-9][0-9]*$ ]]
+root=$X/build/$1/tree/7.3.7-pdx234-p0
+qemu=$(command -v "${QEMU_AARCH64:-qemu-aarch64}")
+ld=$X/build/mm/root/usr/lib
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cd "$X/build/payload"
+sha256sum --quiet -c "$X/src/p5/arm-test.sha256"
+tar -xf alsa-utils-1.2.16-1-aarch64.pkg.tar.xz -C "$work" usr/bin/aplay
+tar -xf alsa-lib-1.2.16.1-1-aarch64.pkg.tar.xz -C "$work" usr/lib
+export qemu ld work
+cat >"$work/aplay" <<'APLAY'
+#!/bin/bash
+exec "$qemu" "$ld/ld-linux-aarch64.so.1" --library-path "$work/usr/lib:$ld" "$work/usr/bin/aplay" "$@"
+APLAY
+chmod +x "$work/aplay"
+PATH="$work:$PATH" python3 -IB "$X/packages/xperia-audio/eq/test.py" "$root/libexec/speaker-eq.so"
+rt=$root/qcom-qms-compat/root/qms
+(cd "$rt";sha256sum --strict --quiet -c "$X/packages/xperia-radio/runtime.sha256")
+for app in tad-ro sony-qmi; do
+    "$qemu" -E LD_LIBRARY_PATH="$rt:$root/sony-radio" "$rt/linker64" --list "$root/sony-radio/$app" >"$work/$app"
+    grep -Fq "$rt/libc.so" "$work/$app"
+    if grep -Fq 'pdx234-dap' "$work/$app"; then exit 1; fi
+done
+grep -Fq "$root/sony-radio/libmiscta.so" "$work/sony-qmi"
+echo 'ARM64 playback and Bionic dependency resolution passed'

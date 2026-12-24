@@ -1,0 +1,67 @@
+#!/bin/bash
+# Build a candidate ARM64 package in isolation. No installation or repo updates.
+set -euo pipefail
+source "$(dirname "$0")/../env"
+cd "$X"
+base=$X/build/packaging
+out=$(mktemp -d "$base/rpc.XXXXXXXX")
+mkdir -p "$out"/{root,recipe}
+cp packages/pdx234-hexagonrpc/* "$out/recipe/"
+cp build/voice/hexagonrpc.tar.gz "$out/recipe/hexagonrpc-da7a3742ab8d5273a281b70ee11f16fb2cb6a690.tar.gz"
+for name in glibc linux-api-headers; do
+    packages=(build/pkgs/"$name"-[0-9]*-aarch64.pkg.tar.xz)
+    [[ ${#packages[@]} == 1 ]]
+    pkg=${packages[0]}
+    grep -Fxq "$name $(tar xOf "$pkg" .PKGINFO |sed -n 's/^pkgver = //p')" build/payload/expected
+    gpgv --keyring "$X/build/keyrings/archlinuxarm.bin" "$pkg.sig" "$pkg"
+    tar -xf "$pkg" -C "$out/root" usr
+done
+root=$out/root
+export PDX234_CROSS_FILE=$out/cross.ini
+cat > "$PDX234_CROSS_FILE" <<INI
+[binaries]
+c = 'aarch64-linux-gnu-gcc'
+ar = 'aarch64-linux-gnu-ar'
+strip = 'aarch64-linux-gnu-strip'
+pkg-config = 'pkg-config'
+[properties]
+sys_root = '$root'
+pkg_config_libdir = ['$root/usr/lib/pkgconfig']
+[built-in options]
+c_args = ['--sysroot=$root', '-isystem', '$root/usr/include']
+c_link_args = ['--sysroot=$root', '-B$root/usr/lib', '-Wl,-rpath-link,$root/usr/lib']
+[host_machine]
+system = 'linux'
+cpu_family = 'aarch64'
+cpu = 'aarch64'
+endian = 'little'
+INI
+component=rpc
+package_name=pdx234-hexagonrpc
+source "$X/src/platform/makepkg-arm64"
+tar xOf "$pkg" .PKGINFO |grep -Fx 'arch = aarch64'
+tar tf "$pkg" > "$out/list"
+! grep -E 'tail-units|lib/phonewave/|registry/|\.json$' "$out/list" || exit 1
+for item in usr/bin/hexagonrpcd usr/lib/libhexagonrpc.so.0.5; do
+    tar xOf "$pkg" "$item" >"$out/test.elf"
+    readelf -h "$out/test.elf" |grep 'Machine:.*AArch64'
+    if readelf -d "$out/test.elf" |grep -E 'RPATH|RUNPATH';then exit 1;fi
+done
+# Compare the exported ABI with the ten symbols from the original 0.5
+# library. All new strong imports must be available in the target sysroot.
+lib="$out/libhexagonrpc.so.0.5"
+tar xOf "$pkg" usr/lib/libhexagonrpc.so.0.5 >"$lib"
+tar xOf "$pkg" usr/bin/hexagonrpcd >"$out/hexagonrpcd"
+export LC_ALL=C
+readelf -d "$lib" | grep -F '(SONAME)' | grep -F '[libhexagonrpc.so.0.5]'
+readelf -W --dyn-syms "$lib" | awk '$5=="GLOBAL" && $6=="DEFAULT" && $7!="UND" {print $4, $8}' |
+    sort -u | cmp - "$X/src/platform/rpc-exports"
+readelf -W --dyn-syms "$lib" "$root/usr/lib/libc.so.6" "$root/usr/lib/ld-linux-aarch64.so.1" |
+    awk '($5=="GLOBAL" || $5=="WEAK") && $7!="UND" {sub(/@@/,"@",$8); print $8}' |
+    sort -u >"$out/available"
+readelf -W --dyn-syms "$lib" "$out/hexagonrpcd" |
+    awk '$5=="GLOBAL" && $7=="UND" {print $8}' | sort -u >"$out/required"
+comm -23 "$out/required" "$out/available" >"$out/unresolved"
+[[ ! -s $out/unresolved ]] || { cat "$out/unresolved"; exit 1; }
+sha256sum "$pkg"
+printf '%s\n' "$pkg" >"$base/last-rpc"

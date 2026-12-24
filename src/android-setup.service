@@ -1,0 +1,11 @@
+[Unit]
+Description=Xperia Android runtime setup for Plasma Mobile
+After=local-fs.target pdx234-display.service systemd-udev-trigger.service
+Before=pdx234-session.service
+ConditionPathExists=!/etc/droidloom/cell.json
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=100
+ExecStart=/usr/lib/modules/%v/libexec/android-setup

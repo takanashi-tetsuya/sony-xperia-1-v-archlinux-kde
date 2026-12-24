@@ -1,0 +1,82 @@
+# Native Arch Linux ARM recipe. See src/platform/build-rpc for offline cross builds.
+pkgname=pdx234-hexagonrpc
+pkgver=0.5.0
+pkgrel=1
+_commit=da7a3742ab8d5273a281b70ee11f16fb2cb6a690
+pkgdesc="FastRPC for the Xperia 1 V sensor and voice DSP services"
+arch=(aarch64)
+license=(GPL-3.0-or-later MIT)
+url=https://github.com/linux-msm/hexagonrpc
+depends=(glibc python device-mapper util-linux)
+makedepends=(meson ninja)
+provides=("hexagonrpcd=$pkgver" libhexagonrpc.so)
+conflicts=(hexagonrpcd)
+options=(!strip !debug !lto)
+source=("hexagonrpc-$_commit.tar.gz::$url/archive/$_commit.tar.gz"
+        0001-rpcd-Serve-the-sensor-configuration-from-odm-too.patch
+        0002-rpcd-Serve-odm-etc-sensor-config-too.patch
+        0003-rpcd-Open-the-non-secure-node-when-the-secure-one-is-missing.patch
+        0004-rpcd-Answer-a-call-it-cannot-take-with-its-error.patch
+        0005-hexagonfs-refuse-fd-numbers-that-alias-an-assigned-descriptor.patch
+        0006-apps_std-hand-back-defined-handles-never-close-the-root-fd.patch
+        0007-hexagonrpcd-serve-factory_data-to-the-sensor-PD.patch
+        70-hexagonrpcd.rules
+        hexagonrpcd@.service
+        hexagonrpcd-stock-sensors@.service
+        stock-sensors
+        LICENSE.phonewave
+)
+sha256sums=(651ab53dcf92a2766ba6ec42cac2ccdbd67382da5211b14c5fa33b618153c435
+            941776aa3e06939804a356de6b9ac5dac1498af5267da8571f0ea65ec1cdf09b
+            db10765edb3899b8d8e043b1fbe0cbfd543d9510ba5f39513ff79158ee1a7dcb
+            edb4d26d3ae95d9e49751a9781077369e1a65be21a7174b69dba0aa67e6eb945
+            5fea362ede72e2a48625dfb64f8ada3cbd85ff6e32f25852126a1b4eaeff6232
+            2265984fb21322b3ab197f2a4f85854cdf04f1293ad0061e7e61fd3c9d9a93d5
+            065e9130fa920ce5a7271d7ddf892d8fef739c2635be718efe959453bc9b5210
+            65a8e32b49575e0340429deef0368ecfe700d81bb95e2d2c93fa6e7b76ffe5c8
+            f2c24708672ab031ec82765cbfac17ed21d671c3577fca2c97bdf2e8327746fe
+            46f44852ec09f1ddf6983dc8a686447a97a8207be51e320ff9b497d566991752
+            9b8598f2ff146b150a0f57c86df8e9c457e7ac6d4368c2363df943ada01029cd
+            af330414da71708de398a50078f5b451f6dc1cf8ee098c504654f377a49c494a
+            b9a62cdf14abbf0025d9156a93ec99b218b4bf5fba7ae6304dceabba8a8cd628
+)
+
+prepare() {
+    local change
+    for change in "${source[@]:1:7}"; do
+        patch --fuzz=0 -d "hexagonrpc-$_commit" -p1 <"$change"
+    done
+}
+
+build() {
+    local args=()
+    if [[ -n ${PDX234_CROSS_FILE:-} ]]; then
+        args=(--cross-file "$PDX234_CROSS_FILE")
+        unset CFLAGS CPPFLAGS LDFLAGS CXXFLAGS
+    fi
+    meson setup out "hexagonrpc-$_commit" --prefix=/usr --libdir=lib --buildtype=release "${args[@]}"
+    meson compile -C out
+}
+
+check() {
+    if [[ -n ${PDX234_CROSS_FILE:-} ]]; then
+        meson setup native "hexagonrpc-$_commit"
+        meson test -C native --print-errorlogs
+    else
+        meson test -C out --print-errorlogs
+    fi
+    for file in out/hexagonrpcd/hexagonrpcd out/libhexagonrpc/libhexagonrpc.so.0.5; do
+        LC_ALL=C readelf -h "$file" | grep -q 'Machine:.*AArch64'
+    done
+}
+
+package() {
+    local lib="$pkgdir/usr/lib"
+    meson install -C out --no-rebuild --destdir "$srcdir/staged"
+    install -Dm755 staged/usr/bin/hexagonrpcd -t "$pkgdir/usr/bin"
+    install -Dm755 staged/usr/lib/libhexagonrpc.so.0.5 -t "$lib"
+    install -Dm755 stock-sensors -t "$lib/hexagonrpcd"
+    install -Dm644 hexagonrpcd{,-stock-sensors}@.service -t "$lib/systemd/system"
+    install -Dm644 70-hexagonrpcd.rules -t "$lib/udev/rules.d"
+    install -Dm644 "hexagonrpc-$_commit/COPYING" LICENSE.phonewave -t "$pkgdir/usr/share/licenses/$pkgname"
+}

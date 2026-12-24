@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+out=$(realpath -e "$1")
+pkg=$(realpath -e "$2")
+cd "$(dirname "$0")"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+echo "fe32910ecf90d24b4662b9d437b3ac8f638786eef3719b558f7f98dc9e299a16  $pkg" | sha256sum --quiet -c -
+tar -C "$work" -xf "$pkg" usr/include/alsa usr/lib/libasound.so.2.0.0
+flags=(-Wall -Wextra -Werror -fPIC -DPIC -O2 -shared -Wl,-z,defs,-z,now,-z,relro pcm.c)
+gcc "${flags[@]}" -lasound -o "$work/native.so"
+python3 -IB test.py "$work/native.so"
+aarch64-linux-gnu-gcc "${flags[@]}" -I"$work/usr/include" -Wl,--allow-shlib-undefined \
+    "$work/usr/lib/libasound.so.2.0.0" -o "$out/speaker-eq.so"
+readelf -h "$out/speaker-eq.so" | grep 'Machine:.*AArch64'
+readelf -d "$out/speaker-eq.so" | grep NEEDED

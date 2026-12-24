@@ -1,0 +1,109 @@
+#!/bin/bash
+# Prepare only a fresh, isolated ALPM transaction. The historical payload stays intact.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+src=$X/src
+work=$X/build/packaging
+(($# <= 1)) || exit 2
+case ${1:---root} in
+    --root) extra=() ;;
+    --preview-extra) extra=(c-ares callaudiod kpeople libphonenumber gsound feedbackd libgmobile) ;;
+    *) exit 2 ;;
+esac
+python3 -IB release/inputs.py --platform droidloom pacman
+bash release/package
+bash wlan/cache-manager
+bash platform/cache
+bash platform/cache-biometrics
+bash platform/cache-msm
+python3 -IB platform/test-rpc.py
+bash platform/build-rpc
+bash platform/build-keymint
+bash platform/build-msm
+cd "$X/build/mm"
+if ((${#extra[@]})); then
+    for group in --sms --haptics ''; do
+        python3 -B "$src/telephony/fetch.py" $group
+    done
+fi
+cd "$X/build"
+plan=$(mktemp -d "$work/plan.XXXXXX")
+mkdir -p "$plan"/{payload,sim/var/lib/pacman/local}
+cp -a "$PDX_INPUTS/droidloom/local/droidloom-base-"[0-9]* "$plan/sim/var/lib/pacman/local/"
+cp "$PDX_INPUTS/droidloom/local/ALPM_DB_VERSION" "$plan/sim/var/lib/pacman/local/"
+cat > "$plan/pacman.conf" <<CFG
+[options]
+Architecture = aarch64
+RootDir = $plan/sim
+DBPath = $plan/sim/var/lib/pacman
+CacheDir = $plan/payload
+LogFile = $plan/sim/pacman.log
+LocalFileSigLevel = Optional
+CFG
+while read -r name version file digest; do
+    case "$name" in droidloom-image|droidloom-runtime) ;; *) exit 1 ;; esac
+    input=$PDX_INPUTS/droidloom/$file
+    echo "$digest  $input" | sha256sum --quiet -c -
+    metadata=$(tar xOf "$input" .PKGINFO)
+    grep -Fxq "pkgname = $name" <<<"$metadata"
+    grep -Fxq "pkgver = $version" <<<"$metadata"
+    ln "$input" "$plan/payload/$file"
+done < "$src/release/legacy.lock"
+while read -r name version file digest; do
+    echo "$digest  pkgs/$file" |sha256sum --quiet -c -
+    ln "pkgs/$file" "$plan/payload/$file"
+done <packages.tsv
+while read -r digest file; do
+    ln "pkgs/$file" "$plan/payload/"
+done <"$src/platform/biometrics.sha256"
+ln pkgs/zram-generator-1.2.1-1-aarch64.pkg.tar.xz "$plan/payload/"
+# Older locked manifests predate the KDE wallet settings module.
+read -r _ wallet < "$src/wlan/wallet.sha256"
+if ! grep -q '^kwalletmanager[[:space:]]' packages.tsv; then
+    ln "pkgs/$wallet" "$plan/payload/"
+fi
+for pkg in "${extra[@]}";do
+    ln mm/pkgs/"$pkg"-*.pkg.tar.xz "$plan/payload/"
+done
+read -r guard <"$work/last-package"
+[[ $guard == "$work/repo"/pdx234-upgrade-guard-*.pkg.tar.* ]]
+ln "$guard" "$plan/payload/"
+read -r rpc <"$work/last-rpc"
+[[ $rpc == "$work"/rpc.*/recipe/pdx234-hexagonrpc-*-aarch64.pkg.tar.gz ]]
+install -m644 "$rpc" "$work/repo/"
+ln "$work/repo/${rpc##*/}" "$plan/payload/"
+read -r keymint <"$work/last-keymint"
+[[ $keymint == "$work"/keymint.*/recipe/pdx234-keymint-*-aarch64.pkg.tar.gz ]]
+install -m644 "$keymint" "$work/repo/"
+ln "$work/repo/${keymint##*/}" "$plan/payload/"
+read -r msm <"$work/last-msm"
+[[ $msm == "$work"/msm.*/recipe ]]
+(cd "$msm"; sha256sum --strict --quiet -c "$src/platform/msm.sha256")
+while read -r digest archive; do
+    install -m644 "$msm/$archive" "$work/repo/"
+    ln "$work/repo/$archive" "$plan/payload/"
+done <"$src/platform/msm.sha256"
+read -r device <"$work/last-device"
+[[ $device == "$work/repo"/device-sony-pdx234-*-any.pkg.tar.* ]]
+ln "$device" "$plan/payload/"
+cd "$plan"
+LD_LIBRARY_PATH="$PDX_INPUTS/pacman/usr/lib/x86_64-linux-gnu" "$PDX_INPUTS/pacman/usr/bin/pacman" --config "$plan/pacman.conf" -Up --noconfirm --print-format "%n %v" "$plan"/payload/*.pkg.tar.* >solve.log
+for f in sim/var/lib/pacman/local/*/desc; do
+    awk '/^%NAME%/{getline;name=$0} /^%VERSION%/{getline;print name,$0}' "$f"
+done >payload/reuse
+cat solve.log payload/reuse |LC_ALL=C sort >payload/expected
+for pkg in "${extra[@]}" qrtr rmtfs tqftpserv kwalletmanager libgusb fprintd libfprint pdx234-upgrade-guard device-sony-pdx234 pdx234-hexagonrpc pdx234-keymint;do
+    grep -q "^$pkg " solve.log
+done
+if grep -Eq '^(dmail|braun|hapticd|steinerd|alsa-ucm-phonewave|slot-success|rtc-offset|ufs-boot-lpm|zram-swap|radio-addr|rfsd|hexagonrpcd|fastrpc-audio|fingerprint-phonewave|libfprint-phonewave|qcom-keymint) ' payload/expected; then exit 1; fi
+"$src/release/pdx234-upgrade-check" --installed payload/expected --pending /dev/null
+if ((${#extra[@]})); then
+    printf '%s\n' "$plan" >"$work/last-preview"
+else
+    bash "$src/overlay" "$plan/payload"
+    python3 -IB "$src/release/verify-device.py" "$plan"
+    printf '%s\n' "$plan" >"$work/last-plan"
+fi
+echo "$plan"
+wc -l solve.log payload/expected

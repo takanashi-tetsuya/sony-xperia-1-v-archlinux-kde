@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Xperia B slot and confirm a healthy Plasma boot
+After=multi-user.target pdx234-display.service pdx234-session.service
+ConditionPathExists=/dev/disk/by-partlabel/boot_b
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 -IB /usr/lib/modules/%v/platform/slot.py confirm
+ProtectHome=yes
+NoNewPrivileges=yes
+LimitCORE=0

@@ -1,0 +1,91 @@
+--- a/wmi.c
++++ b/wmi.c
+@@ -799,4 +799,12 @@
+ 	int ret, len;
+ 	void *ptr;
++
++	if (ieee80211_is_auth(hdr->frame_control) || ieee80211_is_assoc_req(hdr->frame_control) ||
++	    ieee80211_is_reassoc_req(hdr->frame_control))
++		pr_info_ratelimited("pdx234-wlan context %u %u %u %u %u %d %d\n",
++				    buf_id, READ_ONCE(arvif->is_started), READ_ONCE(arvif->is_up),
++				    READ_ONCE(ar->scan.state), READ_ONCE(ar->state_11d),
++				    atomic_read(&ar->dp.num_tx_pending),
++				    atomic_read(&ar->num_pending_mgmt_tx));
+
+ 	/* No addresses, payloads, key data or identifiers in this trace. */
+@@ -6495,5 +6503,5 @@
+
+ static int wmi_process_mgmt_tx_comp(struct ath12k *ar, u32 desc_id,
+-				    u32 status, u32 ack_rssi)
++				    u32 status, u32 ack_rssi, u32 ppdu_id)
+ {
+ 	struct sk_buff *msdu;
+@@ -6523,4 +6531,17 @@
+ 	/* skip tx rate update from ieee80211_status*/
+ 	info->status.rates[0].idx = -1;
++
++	/* A nonzero PPDU field is a firmware observation, not proof of airtime. */
++	if (ieee80211_is_auth(((struct ieee80211_hdr *)msdu->data)->frame_control) ||
++	    ieee80211_is_assoc_req(((struct ieee80211_hdr *)msdu->data)->frame_control) ||
++	    ieee80211_is_reassoc_req(((struct ieee80211_hdr *)msdu->data)->frame_control)) {
++		pr_info_ratelimited("pdx234-wlan result %u %u %u %u %u %u %d\n",
++				    desc_id, status, !!ppdu_id,
++				    ieee80211_is_auth(((struct ieee80211_hdr *)msdu->data)->frame_control),
++				    READ_ONCE(ar->scan.state), READ_ONCE(ar->state_11d),
++				    atomic_read(&ar->dp.num_tx_pending));
++		pr_info_ratelimited("pdx234-wlan radio %u %u %u %u\n",
++				    desc_id, status, ppdu_id, ack_rssi);
++	}
+
+ 	if (ieee80211_is_auth(((struct ieee80211_hdr *)msdu->data)->frame_control))
+@@ -7526,5 +7547,6 @@
+ 	wmi_process_mgmt_tx_comp(ar, le32_to_cpu(tx_compl_param.desc_id),
+ 				 le32_to_cpu(tx_compl_param.status),
+-				 le32_to_cpu(tx_compl_param.ack_rssi));
++				 le32_to_cpu(tx_compl_param.ack_rssi),
++				 le32_to_cpu(tx_compl_param.ppdu_id));
+
+ 	ath12k_dbg(ab, ATH12K_DBG_MGMT,
+@@ -7775,2 +7797,16 @@
++	/* Existing scan dwell only, not a measurement during authentication. */
++	if (le32_to_cpu(ch_info_ev.cmd_flags) == WMI_CHAN_INFO_START_RESP &&
++	    !ch_info_ev.err_code &&
++	    (le32_to_cpu(ch_info_ev.freq) == 2412 ||
++	     le32_to_cpu(ch_info_ev.freq) == 2437 ||
++	     le32_to_cpu(ch_info_ev.freq) == 2462))
++		pr_info_ratelimited("pdx234-wlan dwell %u %d %u %u %u %u\n",
++				    le32_to_cpu(ch_info_ev.freq),
++				    (s32)le32_to_cpu(ch_info_ev.noise_floor),
++				    le32_to_cpu(ch_info_ev.cycle_count),
++				    le32_to_cpu(ch_info_ev.rx_clear_count),
++				    le32_to_cpu(ch_info_ev.tx_frame_cnt),
++				    le32_to_cpu(ch_info_ev.rx_frame_count));
++
+ 	if (le32_to_cpu(ch_info_ev.cmd_flags) == WMI_CHAN_INFO_END_RESP) {
+ 		ath12k_dbg(ab, ATH12K_DBG_WMI, "chan info report completed\n");
+--- a/mac.c
++++ b/mac.c
+@@ -12771,4 +12771,12 @@
+ 	int ret = 0;
+
++	int pending = atomic_read(&ar->dp.num_tx_pending);
++	int mgmt = atomic_read(&ar->num_pending_mgmt_tx);
++	unsigned long start = jiffies;
++
++	if (pending || mgmt)
++		pr_info_ratelimited("pdx234-wlan drain %d %d %u %u\n", pending, mgmt,
++				    READ_ONCE(ar->scan.state), READ_ONCE(ar->state_11d));
++
+ 	time_left = wait_event_timeout(ar->dp.tx_empty_waitq,
+ 				       (atomic_read(&ar->dp.num_tx_pending) == 0),
+@@ -12790,4 +12798,10 @@
+ 		ret = -ETIMEDOUT;
+ 	}
++
++	if (pending || mgmt || ret)
++		pr_info_ratelimited("pdx234-wlan drained %d %d %u %d\n",
++				    atomic_read(&ar->dp.num_tx_pending),
++				    atomic_read(&ar->num_pending_mgmt_tx),
++				    jiffies_to_msecs(jiffies - start), ret);
+
+ 	return ret;

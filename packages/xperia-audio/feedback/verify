@@ -1,0 +1,42 @@
+#!/bin/bash
+set -euo pipefail
+source src/env
+here=$X/packages/xperia-audio/feedback
+python3 -BS -m unittest discover -s "$here"
+(cd "$here" && python3 -BS analysis.py && python3 -BS -m vi.shadow)
+for n in 15716 16704 16706; do
+    bash src/flash check "test$n"
+done
+python3 -ISB - "$here" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+p = Path(sys.argv[1])
+source = Path('build/boot-kernel/obj/source')
+def patched(file, diff):
+    return subprocess.check_output(['patch', '--quiet', '--fuzz=0', '-o', '-', str(source/file)],
+                                   input=(p/diff).read_bytes())
+assert patched('arch/arm64/boot/dts/qcom/sm8550-sony-xperia-yodo-pdx234.dts',
+               'board.patch') == Path('build/vmon/obj/feedback.dts').read_bytes()
+for variant, data, name in (('', 'baseline.json', 'test16704'), ('vi', 'vi/counts.json', 'test16706')):
+    record = json.loads((p/data).read_text())
+    assert record['trial'] == name
+    folder = Path('build')/name
+    with (folder/'boot.img').open('rb') as image:
+        assert hashlib.file_digest(image, 'sha256').hexdigest() == record['boot_sha256']
+    modules = Path('build/vmon')/variant/'modules'
+    for f in ('codecs/cs35l45.c', 'qcom/sc8280xp.c'):
+        diff = Path(variant if f.startswith('codecs') else '')/(Path(f).name+'.patch')
+        assert patched('sound/soc/'+f, diff) == (modules/Path(f).name).read_bytes()
+    if variant:
+        assert (modules/'owner.c').read_bytes() == (p/'vi/owner.c').read_bytes()
+        for side, index in [('L',1),('R',2)]:
+            lines = Path(f'build/vmon/test16706-{index}.log').read_text().splitlines()
+            line, = [line for line in lines if line.startswith(f'VI {index} ')]
+            assert json.loads(line.split(' ', 2)[2]) == record[side]
+            assert lines[-2:] == ['Amps off True', 'feedback test complete']
+    print(name, 'image identity and local inputs checked')
+PY

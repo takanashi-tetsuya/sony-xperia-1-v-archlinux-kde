@@ -1,0 +1,6 @@
+    [[ ! -f /run/xperia-verify.status ]] || awk '/^(start|stop|verify-[a-z-]+)$/ {n[$1]++}END{for(k in n)print k,n[k]}' /run/xperia-verify.status
+    for f in kscreenlocker_worker egis-qtee-worker; do
+      if pgrep -f "^(.*/)?$f( |$)" >/dev/null;then echo "$f running";fi
+    done
+    if grep -q 'pam_fprintd.so timeout=-1' /usr/lib/pam.d/kde-fingerprint;then echo 'wait for touch';fi
+    systemctl is-active xperia-verify-trace.service || :

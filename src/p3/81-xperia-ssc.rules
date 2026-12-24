@@ -1,0 +1,5 @@
+# Arch's 80-iio-sensor-proxy.rules already adds ssc-light and ssc-compass.
+# Only installed on PDX234. Preserve all existing sensor types and tags.
+ACTION!="remove", SUBSYSTEM=="misc", KERNEL=="fastrpc-adsp*", ENV{IIO_SENSOR_PROXY_TYPE}+="ssc-accel ssc-proximity"
+# ADSP and the display disagree on both in-plane axes. Keep Z unchanged.
+ACTION!="remove", SUBSYSTEM=="misc", KERNEL=="fastrpc-adsp*", ENV{ACCEL_MOUNT_MATRIX}="-1,0,0;0,-1,0;0,0,1"

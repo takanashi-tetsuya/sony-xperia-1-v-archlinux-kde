@@ -1,0 +1,37 @@
+--- a/src/core/nm-manager.c
++++ b/src/core/nm-manager.c
+@@ -3215,6 +3215,34 @@
+                     NM_MANAGER_ERROR,
+                     NM_MANAGER_ERROR_UNKNOWN_DEVICE,
+                     "device no longer exists");
++    }
++
++    /* Diagnostic only. Do not expose paths, PIDs, bus names or scan contents. */
++    if (!error && subject && nm_streq(g_dbus_method_invocation_get_method_name(context), "RequestScan")
++        && nm_auth_subject_get_subject_type(subject) == NM_AUTH_SUBJECT_TYPE_UNIX_PROCESS) {
++        gs_free char *path = g_strdup_printf("/proc/%lu/exe",
++                                             nm_auth_subject_get_unix_process_pid(subject));
++        gs_free char *exe = g_file_read_link(path, NULL);
++        const char *origin, *name;
++
++        if (!exe) {
++            gs_free char *comm = g_strdup_printf("/proc/%lu/comm",
++                                                  nm_auth_subject_get_unix_process_pid(subject));
++            if (g_file_get_contents(comm, &exe, NULL, NULL))
++                g_strchomp(exe);
++        }
++        name = exe ? (strrchr(exe, '/') ? strrchr(exe, '/') + 1 : exe) : NULL;
++        origin = exe ? "other" : "unknown";
++
++        if (exe && (nm_streq(name, "plasma-settings")
++                    || nm_streq(name, "systemsettings")
++                    || nm_streq(name, "kcmshell6")))
++            origin = "settings";
++        else if (exe && nm_streq(name, "plasmashell"))
++            origin = "shell";
++        else if (exe && nm_streq(name, "kded6"))
++            origin = "kded";
++        _LOGI(LOGD_WIFI, "pdx234-wlan: caller %s", origin);
+     }
+
+     callback(device, context, subject, error, nm_auth_chain_get_data(chain, "user-data"));

@@ -1,0 +1,15 @@
+#!/bin/bash
+# Only fprintd verification lifecycle signals and methods. Never record identifiers.
+set -euo pipefail
+export LC_ALL=C
+umask 077
+iface=net.reactivated.Fprint.Device
+stdbuf -oL dbus-monitor --system \
+  "type='method_call',interface='$iface',member='VerifyStart'" \
+  "type='method_call',interface='$iface',member='VerifyStop'" \
+  "type='signal',interface='$iface',member='VerifyStatus'" |
+  awk '
+  /member=VerifyStart$/ {print "start"; fflush()}
+  /member=VerifyStop$/ {print "stop"; fflush()}
+  $1=="string" && $2~/^"verify-(match|no-match|retry-scan|swipe-too-short|finger-not-centered|remove-and-retry|disconnected|unknown-error)"$/ {gsub(/"/,"",$2); print $2; fflush()}
+  ' >/run/xperia-verify.status

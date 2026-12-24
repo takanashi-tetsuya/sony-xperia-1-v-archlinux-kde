@@ -1,0 +1,39 @@
+#!/bin/bash
+# Build only in a private staging directory. A check never updates calibration.
+set -euo pipefail
+source "$(dirname "$0")/../env"
+umask 077
+[[ $# == 0 || ( $# == 1 && $1 == --check ) ]] || exit 2
+dest=$X/build/voice
+rev=76d04ffb30caa1fe609b94f9f6081210cb962fc1
+mkdir -p "$dest"
+if [[ -e $dest/build/args/.git ]]; then
+    repo=$dest/build/args
+else
+    repo=$dest/audioreach-graphservices
+    if [[ ! -e $repo ]]; then
+        git clone --no-checkout https://github.com/Audioreach/audioreach-graphservices.git "$repo"
+    fi
+fi
+[[ $(git -C "$repo" rev-parse --verify "$rev^{commit}") == "$rev" ]]
+out=$(mktemp -d "$dest/profile.XXXXXXXX")
+cp -a "$X/packages/xperia-audio/voicegen/"{Makefile,host,voicegen.c,fakedsp.c,voiceprofile.py,audioreach.py,LICENSE} "$out/"
+mkdir -p "$out/build/args"
+git -C "$repo" archive "$rev" | tar -x -C "$out/build/args"
+cd "$out"
+export CPATH="$(pkg-config --cflags-only-I glib-2.0 |sed -E 's/^-I//;s/ -I/:/g;s/ +$//')"
+(
+    cd build/args
+    autoreconf -fi
+    ./configure --with-dummy_diag --without-cutils --with-syslog --without-ats_transport_tcp_ip
+    make -j8 CFLAGS="-g -O2 -I$out/host -Wno-error"
+)
+make all
+PDX234_VOICE_OUT="$out" python3 -IB "$X/src/voice/generate.py"
+profile=xperia-va-mono.bin
+if [[ ${1:-} == --check ]]; then
+    cmp "$out/$profile" "$dest/$profile"
+    echo "Voice profile matches the existing boot input"
+else
+    mv -T "$out/$profile" "$dest/$profile"
+fi

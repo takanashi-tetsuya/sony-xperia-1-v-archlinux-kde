@@ -1,0 +1,66 @@
+#!/bin/bash
+set -eu
+export LC_ALL=C
+base=/usr/lib/modules/$(uname -r)
+user=(runuser -u xperia -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus XDG_DATA_DIRS="$base/plasma-data:/usr/local/share:/usr/share")
+case $1 in
+sms-time)
+  exec systemd-run --collect --unit=xperia-sms-time --property=RuntimeMaxSec=600 --uid=xperia /usr/bin/python3 -IBu "$base/libexec/arrival.py" ;;
+sms-check)
+  systemctl show slot-success -p ActiveState -p Result
+  journalctl -b -u xperia-sms-time --no-pager -o cat -n18|grep '^SMS-stage' || true
+  python3 -IB "$base/libexec/status.py" || true
+  "${user[@]}" python3 -IB - <<'SQL'
+import sqlite3
+try:
+    db=sqlite3.connect('file:/home/xperia/.local/share/spacebar/messages.sqlite?mode=ro',uri=True)
+    print('SMS directional counts',db.execute('SELECT sentByMe,count(*) FROM Messages GROUP BY sentByMe').fetchall())
+except sqlite3.Error as e:print('SMS DB error',e.sqlite_errorname)
+SQL
+  timeout 5 qmicli -d qrtr://0 --wms-get-routes |grep -Ei 'class:|storage:|receipt action:'|head -15 || true
+  journalctl -b -u ModemManager -o cat --no-pager |grep -iE 'WMS|SMS|messaging' |grep -ioE 'failed|unsupported|not supported|received|stored|error|added|deleted|indication|messaging' |sort|uniq -c || true
+  "${user[@]}" busctl --user --no-pager list | awk 'tolower($1) ~ /spacebar/ {print $1,$2}'
+  "${user[@]}" systemctl --user show xperia-spacebar-daemon -p ActiveState -p NRestarts -p SubState -p Result || true
+  "${user[@]}" gio mime x-scheme-handler/sms |head -4
+  for f in spacebar spacebar-daemon;do LD_LIBRARY_PATH="$base/kde-phone/lib" ldd "$base/kde-phone/libexec/$f"|grep 'not found' || true; done
+  journalctl -b --no-pager -o cat _COMM=spacebar _COMM=spacebar-daemon -n60 |grep -Ei 'not installed|not found|QQmlApplicationEngine|qrc:/.*(unavailable|error|failed|is not a type)|cannot load|could not find modem|undefined symbol|error while loading'|cut -c1-165|sed -E 's/[0-9]{5,}/[digits]/g'|tail -10 || true
+  [[ ! -e /home/xperia/.local/share/spacebar/messages.sqlite ]] || echo 'SMS database present'
+  ;;
+sms-open)
+  [[ $(loginctl show-session "$(loginctl show-seat seat0 -p ActiveSession --value)" -p LockedHint --value) == no ]]
+  "${user[@]}" busctl --user --no-pager list|awk '$1=="org.kde.spacebar.Daemon"{ok=1}END{exit !ok}'
+  for s in /run/user/1000/wayland-[0-9]*; do
+    [[ -S $s ]] || continue
+    "${user[@]}" WAYLAND_DISPLAY="${s##*/}" kscreen-doctor --dpms on
+    exec "${user[@]}" systemd-run --user --collect --setenv=WAYLAND_DISPLAY="${s##*/}" "$base/kde-phone/bin/spacebar"
+  done
+  exit 1 ;;
+nm-check)
+  cut -d' ' -f1 /proc/uptime
+  systemctl show xperia-sim1 -p ActiveState -p Result -p SubState
+  journalctl -b -u xperia-sim1 --no-pager -o cat |grep -E '^Profile deferred|^SIM1 manual|^Existing cellular' |tail -3 || true
+  nmcli -t -f TYPE,STATE,DEVICE dev status |grep -E '^(gsm|wwan|wifi|ethernet)' || true
+  nmcli -t -f TYPE,AUTOCONNECT con show |grep -E '^gsm' || true
+  mmcli -m any -K|grep -E 'generic.(state |ports.value|primary-port|supported-ip-families)|3gpp.registration-state' || true
+  python3 -IB - "$base" <<'PY'
+import sys
+sys.path.insert(0,sys.argv[1]+'/sony-radio')
+import cellular as c
+c.bus=c.d.SystemBus()
+try:
+    nm=c.iface(c.NM,c.ROOT,c.NM)
+    for dev in nm.GetDevices():
+        if c.prop(c.NM,dev,c.DEV,'DeviceType')==8:
+            print('NM modem UDI matches',c.prop(c.NM,dev,c.DEV,'Udi').startswith('/org/freedesktop/ModemManager1/Modem/'))
+    c.identity()
+    print('home/APN match')
+except Exception as ex: print('APN check',str(ex) if type(ex) is ValueError else type(ex).__name__)
+PY
+  ;;
+nm-errors)
+  journalctl -b -u NetworkManager -u ModemManager -n160 --no-pager -o cat |
+  grep -Ei 'qrtr|gsm|bearer|qmi|mux|rmnet|connection attempt|failed to connect|mobile broadband' |
+  grep -viE 'apn|secret|passw|imei|imsi|iccid|pin |auth |ssid'|
+  sed -E "s/[a-fA-F0-9]{6,}(-[a-fA-F0-9]+)*/[id]/g;s/[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+/[ip]/g;s/'[^']*'/'-'/g" |cut -c1-155|tail -24 || true
+  ;;
+esac

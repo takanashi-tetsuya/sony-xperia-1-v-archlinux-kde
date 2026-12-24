@@ -1,0 +1,154 @@
+#!/bin/bash
+set -eu
+export LC_ALL=C
+base=/usr/lib/modules/$(uname -r)
+user=(runuser -u xperia -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus XDG_DATA_DIRS="$base/plasma-data:/usr/local/share:/usr/share")
+case $1 in
+ims-check)
+  for pid in $(pgrep -x wireplumber);do
+    if grep -q libwireplumber-module-modem-manager /proc/$pid/maps;then echo 'WP automatic voice enabled';else echo 'WP automatic voice not loaded';fi
+    tr '\0' '\n' </proc/$pid/environ|grep '^XDG_CONFIG_DIRS=' || true
+  done
+  cut -d' ' -f1 /proc/uptime
+  systemctl show xperia-ims -p ActiveState -p SubState -p Result -p NRestarts
+  journalctl -b -u xperia-ims -o cat --no-pager -n16|cut -c1-150
+  for dev in rmnet_ipa0 rmnet_ims0 rmnet_data0;do
+    [[ -d /sys/class/net/$dev ]] && echo "$dev $(cat /sys/class/net/$dev/operstate) rx $(cat /sys/class/net/$dev/statistics/rx_packets) tx $(cat /sys/class/net/$dev/statistics/tx_packets)"
+  done
+  timeout 16 "$base/libexec/xperia-imsa" || echo "IMS probe status $?"
+  ;;
+ims-observe|ims-watch|ims-now)
+  if [[ $1 == ims-observe ]]; then
+    "$base/libexec/xperia-observe" & observer=$!
+  fi
+  if [[ $1 == ims-observe ]] && command -v dbus-monitor >/dev/null; then
+    timeout 88 dbus-monitor --system --profile "type='method_call',interface='org.freedesktop.ModemManager1.Call',member='Hangup'" "type='method_call',interface='org.freedesktop.ModemManager1.Modem.Voice',member='HangupAll'" 2>/dev/null | awk '/Hangup/{print $2, "local Hangup method observed";fflush()}' &
+  fi
+  python3 -IBu - "$1" "$base/libexec/mobile" <<'PY'
+import sys,time,dbus
+sys.path.insert(0,sys.argv[2])
+from route import call_states
+last=None
+for i in range({'ims-observe':380,'ims-watch':120,'ims-now':1}[sys.argv[1]]):
+    states=[c[1:] for c in call_states()]
+    if states!=last:
+        print(round(time.monotonic(),2),'calls',states)
+        last=states
+    time.sleep(.22)
+PY
+  if [[ $1 == ims-observe ]];then wait "$observer";fi
+  ;;
+ims-audio)
+  "${user[@]}" busctl --user call org.xperia.Voice /org/xperia/Voice org.xperia.Voice Status
+  journalctl -b -u ModemManager -o short-monotonic --no-pager -g 'call state changed' -n10 |grep -Eo '^.{0,16}.*call state changed: [a-z -]+> [a-z-]+ [(][a-z-]+[)]' |sed -E 's/^(.{16}).*(call state changed)/\1 \2/' |uniq || true
+  journalctl -b -o short-monotonic -g 'XperiaVoice|automatically starting outgoing call|voiceInterface not found|operation not supported|callaudio version|network rejection received|QMI protocol error|failed to start call|failed to accept call|PolicyKit.*[Vv]oice|Call.*[Uu]nauthorized|org.freedesktop.ModemManager1.Error|Could not find.*plasma.dialer|Failed to init callaudio' --no-pager -n22 | sed -E 's/[+0-9][0-9() -]{6,}/[digits]/g' |cut -c1-178
+  for key in 'Voice Call Switch' 'Voice Call Volume' 'VA DMIC MUX0' 'VA DMIC MUX1' 'L AMP Enable Switch' 'R AMP Enable Switch';do
+      echo "$key $(amixer -c 0 cget "name=$key" |grep ': values=' | head -1)"
+  done
+  for p in /sys/class/power_supply/*/capacity; do echo "battery $(cat "$p")";done
+  ;;
+mm-adopt)
+  [[ $(findmnt -n -o FSROOT /) == /arch-pdx234 && -f /etc/pdx234-ready ]]
+  [[ $(systemctl show -p LoadState --value dmail) == masked && ! -e /usr/bin/dmail ]]
+  [[ -e /run/systemd/system/ModemManager.service.d/10-xperia.conf ]]
+  for f in ModemManager dbus-org.freedesktop.ModemManager1;do
+    [[ $(readlink "/etc/systemd/system/$f.service") == /dev/null ]]
+  done
+  systemctl unmask ModemManager.service dbus-org.freedesktop.ModemManager1.service
+  systemctl enable --now ModemManager.service
+  clean_old() {
+    if [[ ! -L $2 && -f $2 ]] && echo "$1  $2"|sha256sum --status -c -;then unlink "$2";fi
+  }
+  clean_old 6a6d9b8dd8f848a57e651e21a6b20dc94ef6b845afbbdaaff52450c50791c2b5 /usr/local/lib/xperia/radio.py
+  clean_old 4a3f193ae570587de7909477500c474fa8bf8079a4dcc2e7fd23705267dc673b /usr/local/share/applications/org.xperia.MobileData.desktop
+  stale=/etc/systemd/system/multi-user.target.wants/dmail.service
+  if [[ $(readlink "$stale") == /usr/lib/systemd/system/dmail.service ]]; then unlink "$stale"; fi
+  ;;
+mm-live)
+  timeout 16 "$base/libexec/xperia-imsa" || echo "IMS probe status $?"
+  cut -d' ' -f1 /proc/uptime
+  journalctl -b -u ModemManager -o cat --no-pager -g 'UIM:|xperia-uim|autoconnect' |tail -8
+  for op in dms-get-operating-mode uim-get-card-status nas-get-signal-info;do
+    echo "$op"
+    timeout 6 qmicli -d qrtr://0 --"$op" 2>&1 | grep -Ei 'error:|success|^\s*(Mode|Card state|Application state|Primary GW|Slot \[|Registration status|IMS registration|Voice|VoIP|SMS|LTE|5G|RSRP|Service status)'|sed -E 's/[0-9]{6,}/[digits]/g'|cut -c1-105 || true
+  done
+  ;;
+mm-net)
+  cut -d' ' -f1 /proc/uptime
+  for f in /sys/class/net/*; do
+    echo "${f##*/} $(basename "$(readlink -f "$f/device/driver")") $(cat "$f/type")"
+    udevadm info -q property -p "$f" |grep -E '^ID_MM_|^ID_NET_DRIVER' || true
+  done
+  for f in /sys/firmware/devicetree/base/soc*/ipa@*/status;do [[ ! -e $f ]] || tr -d '\0' <"$f"; done
+  echo
+  ls -d /sys/bus/platform/drivers/ipa/*ipa* /sys/module/ipa || true
+  journalctl -k -b --no-pager -o short-monotonic -g '(?i)\bipa\b|[.]ipa|rmnet|ipa_|qcom-ipa|ipa-' |tail -20|cut -c1-170
+  journalctl -b -u ModemManager --no-pager -o cat -g '(?i)ipa|rmnet|qcom-soc|qrtr0|port.*(qmi|failed)' |tail -28|sed -E 's/[0-9]{6,}/[digits]/g'|cut -c1-215
+  ;;
+mm-rescan)
+  [[ $(systemctl show -p LoadState --value dmail) == masked ]]
+  if mmcli -L|grep -q '/Modem/';then exit 1;fi
+  systemctl restart ModemManager
+  ;;
+mm-ping)
+  # A live QMI round trip without recording cell or subscriber identifiers.
+  timeout 10 mmcli -m any --voice-list-calls |awk '/No calls|no calls/{print "no calls"}'
+  mmcli -m any -K |grep -E 'modem.generic.(state |signal-quality.value)|modem.3gpp.registration-state'
+  ;;
+mm-log)
+  journalctl -b -u ModemManager --no-pager -o cat -n30 |sed -E 's/[0-9]{6,}/[digits]/g'|cut -c1-180
+  journalctl -b --no-pager -o cat -g 'plasma-dialer|telephony|modem-daemon|libKF6People|mobile/agent|mobile/route|XperiaVoice|org.mobian_project|qrtr.*(fail|error)|QQmlApplicationEngine' -n32 |sed -E 's/[0-9]{6,}/[digits]/g'|cut -c1-190
+  udevadm info -q property -p /sys/class/net/rmnet_ipa0 2>/dev/null|grep -E 'ID_MM|DRIVER' || true
+  qrtr-lookup | awk 'NR<3 || $1==1 || $1==2 || $1==3 || $1==9 || $1==14 || $1==16 || $1==18'|head -20
+  ;;
+mm-open)
+  [[ $(loginctl show-session "$(loginctl show-seat seat0 -p ActiveSession --value)" -p LockedHint --value) == no ]]
+  for s in /run/user/1000/wayland-[0-9]*; do
+      [[ -S $s ]] || continue
+      "${user[@]}" WAYLAND_DISPLAY="${s##*/}" kscreen-doctor --dpms on
+      exec "${user[@]}" systemd-run --user --collect --setenv=WAYLAND_DISPLAY="${s##*/}" "$base/kde-phone/bin/plasma-dialer"
+  done
+  exit 1 ;;
+mm-enable)
+  [[ $(systemctl is-active ModemManager) == active ]]
+  ! systemctl is-active --quiet dmail || exit 1
+  profiles=$(nmcli -t -f TYPE,AUTOCONNECT con show)
+  if grep -Eq '^(gsm|cdma):yes$' <<<"$profiles";then exit 1;fi
+  exec mmcli -m any --enable ;;
+mm-remove)
+  [[ $(systemctl is-active ModemManager) == active && $(systemctl show -p LoadState --value dmail) == masked ]]
+  [[ $(pacman -R --print --print-format '%n' dmail) == dmail ]]
+  ! pgrep -x dmail || exit 1
+  mmcli -m any -K |grep -Eq 'modem.generic.state +: registered$' || exit 1
+  pacman --noconfirm -R dmail
+  systemctl disable dmail.service || true
+  ;;
+mm-check)
+  cut -d' ' -f1 /proc/uptime
+  pacman -Q dmail modemmanager 2>/dev/null || true
+  [[ ! -e /usr/bin/dmail && ! -e /usr/lib/systemd/system/dmail.service ]] && echo 'legacy daemon absent'
+  systemctl is-enabled ModemManager || true
+  for u in dmail ModemManager pdx234-vendor-qmi qcom-qms-compat rmtfs tqftpserv pdx234-session; do
+     echo "$u $(systemctl show "$u" -p LoadState -p ActiveState -p Result --value|xargs)"
+  done
+  for f in /sys/class/remoteproc/remoteproc*;do echo "$(cat "$f/name") $(cat "$f/state")";done
+  "${user[@]}" busctl --user --no-pager list |awk '/^org\.(kde\.telephony|kde\.plasma\.dialer|xperia\.Voice|mobian_project)/ {print $1,$2}'
+  "${user[@]}" gio mime x-scheme-handler/tel|sed -n "1,3p"
+  "${user[@]}" busctl --user call org.kde.telephony.DeviceUtils /org/kde/telephony/DeviceUtils/tel/mm org.kde.telephony.DeviceUtils deviceUniList |cut -d' ' -f1,2 || true
+  nmcli -t -f TYPE,STATE dev status|sort|uniq -c
+  python3 -IB - <<'PY'
+import dbus
+name='org.freedesktop.ModemManager1'
+bus=dbus.SystemBus()
+print("owners MM, dmail",bus.name_has_owner(name),bus.name_has_owner("org.dmail"))
+if bus.name_has_owner(name):
+    om=dbus.Interface(bus.get_object(name,'/org/freedesktop/ModemManager1',introspect=False),'org.freedesktop.DBus.ObjectManager')
+    for path,ifs in om.GetManagedObjects(timeout=5).items():
+        if name+'.Modem' in ifs:
+            m=ifs[name+'.Modem']
+            print('driver',m.get('Plugin'),'state',int(m.get('State')),'SIM',str(m.get('Sim'))!='/','access',int(m.get('AccessTechnologies')),'signal',int(m.get('SignalQuality')[0]))
+            print('3gpp',int(ifs.get(name+'.Modem.Modem3gpp',{}).get('RegistrationState',-1)),'voice',name+'.Modem.Voice' in ifs,'sms',name+'.Modem.Messaging' in ifs,'bearers',len(m.get('Bearers',[])))
+        if name+'.Bearer' in ifs:print('bearer connected',bool(ifs[name+'.Bearer'].get('Connected')))
+PY
+  ;;
+esac

@@ -1,0 +1,63 @@
+#!/usr/bin/python3 -IB
+"""Per-boot NetworkManager defaults for a DRV-capable Xperia only."""
+from pathlib import Path
+import subprocess
+import time
+
+
+def capable(sys, phy, support):
+    device = (phy/'device').resolve()
+    return (device.name == '0000:01:00.0'
+            and (device/'device').read_text().strip() == '0x1107'
+            and (device/'vendor').read_text().strip() == '0x17cb'
+            and (sys/'firmware/devicetree/base/soc@0/pcie@1c00000/qcom,drv-supported').exists()
+            and any(p.is_symlink() and (p/'name').read_text().strip() == 'pcie_drv'
+                    for p in (sys/'bus/rpmsg/drivers/qcom-pcie-drv').glob('*pcie_drv*'))
+            and 'qcom_pcie_wake' in (Path('/proc/interrupts') if sys==Path('/sys') else sys/'interrupts').read_text()
+            and 'WoWLAN support:' in support and 'wake up on disconnect' in support)
+
+
+def wake_policy(base):
+    # Only the opt-in WoWLAN experiment keeps the station during sleep.
+    # The WCN7850 can stop answering WMI after extended suspend on this board.
+    trial = base / 'nm-trial'
+    return 4 if (trial/'daemon.sha256').is_file() and (trial/'retain-station').is_file() else 0
+
+
+def defaults(base):
+    wake = wake_policy(base)
+    config = f'[connection-pdx234]\nmatch-device=type:wifi\nwifi.wake-on-wlan={wake}\n'
+    trial = base / 'nm-trial'
+    if not wake and (trial/'wow-once').is_file() and (trial/'awake-station').is_file():
+        # NM_SETTING_WIRELESS_POWERSAVE_DISABLE. Explicit profile settings win.
+        config += 'wifi.powersave=2\n'
+    return config
+
+
+def main():
+    sys = Path('/sys')
+    root = Path('/run/NetworkManager/conf.d')
+    conf = root/'80-xperia-wlan.conf'
+    if conf.exists() or (Path('/etc/NetworkManager/conf.d') / conf.name).exists():
+        return
+    for _ in range(30):
+        for phy in (sys/'class/ieee80211').glob('phy[0-9]*'):
+            try:
+                info = subprocess.run(['/usr/bin/iw','phy',phy.name,'info'],capture_output=True,
+                                      timeout=2,text=True,env={'LC_ALL':'C'},check=True)
+                if not capable(sys,phy,info.stdout):
+                    continue
+                root.mkdir(mode=0o755,parents=True,exist_ok=True)
+                wake = wake_policy(Path(__file__).parent)
+                with conf.open('x') as file:
+                    file.write(defaults(Path(__file__).parent))
+                print('Xperia disconnect wake requested' if wake else 'Xperia normal Wi-Fi suspend')
+                return
+            except (OSError,subprocess.SubprocessError):
+                pass
+        time.sleep(.2)
+    print('Xperia Wi-Fi wake unavailable, retaining normal suspend')
+
+
+if __name__=='__main__':
+    main()

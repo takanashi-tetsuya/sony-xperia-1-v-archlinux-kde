@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+xml=/usr/share/plasma-wayland-protocols/dpms.xml
+pkg=../build/payload/wayland-1.26.0-1-aarch64.pkg.tar.xz
+echo "948b8249aad3bd7929d5442f48cf9d0105a37689756fe1f388052361cd9e0463  $xml" | sha256sum --quiet -c -
+echo "9382b38f97ee3841597f89aa6ca1fceea3d968ae759151eaab9c4b5373d1ce72  $pkg" | sha256sum --quiet -c -
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+tar -xf "$pkg" -C "$tmp" usr/include usr/lib
+wayland-scanner client-header "$xml" "$tmp/dpms-client.h"
+wayland-scanner private-code "$xml" "$tmp/dpms.c"
+aarch64-linux-gnu-gcc -O2 -std=c11 -Wall -Werror -fPIE -pie -Wl,-z,now,-z,relro \
+    -I"$tmp/usr/include" -I"$tmp" session/panel-on.c "$tmp/dpms.c" \
+    -L"$tmp/usr/lib" -Wl,--allow-shlib-undefined -lwayland-client -o "$tmp/panel-on"
+readelf -d "$tmp/panel-on" | grep -F 'Shared library: [libwayland-client.so.0]'
+install -m755 "$tmp/panel-on" "$1"

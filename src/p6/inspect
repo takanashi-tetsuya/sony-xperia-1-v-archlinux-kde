@@ -1,0 +1,49 @@
+#!/bin/bash
+# Paired engineering build only. No authentication, enrollment, samples or identifiers.
+set +e; set -u
+export LC_ALL=C
+echo "account $(passwd -S xperia |awk '{print $2}')"
+[[ ! -s /var/lib/pdx234-gatekeeper/enrollment ]] || echo 'hardware credential present'
+[[ ! -e /home/xperia/.config/pdx234-test-unlocked ]] || echo 'trial unlock'
+[[ ! -e /usr/lib/security/pam_fprintd.so ]] || echo 'PAM fprintd installed'
+if [[ -e /etc/pam.d/kde-fingerprint ]];then echo 'PAM override';fi
+[[ ! -c /dev/tee0 ]] || echo 'tee0'
+[[ ! -c /dev/tee_fp ]] || echo 'tee_fp'
+for u in pdx234-gatekeeper.socket run-persist.mount goodix-secure-storage.service;do
+ echo "$u $(systemctl is-active "$u")"
+done
+pacman -Q fprintd kscreenlocker 2>/dev/null
+target=net.reactivated.Fprint
+b=(timeout 23 busctl --system)
+if dev=$("${b[@]}" call "$target" /net/reactivated/Fprint/Manager "$target.Manager" GetDefaultDevice 2>/dev/null); then
+ path=$(cut -d'"' -f2 <<<"$dev")
+ if [[ $path =~ ^/net/reactivated/Fprint/Device/[0-9]+$ ]];then
+    echo "reader found"
+    "${b[@]}" get-property "$target" "$path" "$target.Device" num-enroll-stages
+    count=$("${b[@]}" call "$target" "$path" "$target.Device" ListEnrolledFingers s xperia 2>&1)
+    case "$count" in
+        'as '*) echo "$count"|awk '{print "enrolled", $2}' ;;
+        *"Failed to discover prints"*|*NoEnrolledPrints*|*'No fingerprints'*|*'No prints'*) echo "enrolled 0";;
+        *) echo 'enumeration unavailable';;
+    esac
+ fi
+else echo 'reader not detected';fi
+for u in fprintd pdx234-egis-fs pdx234-egis-time goodix-secure-storage;do
+ echo "$u $(systemctl is-active "$u")"
+ journalctl -b -u "$u" --no-pager -o cat -n 18 |grep -Ei '^Secure storage ready|precheck|failed to |error|denied|timeout|[Ff]ailed with|not found|unavailable|no such file|error code' |awk 'END{print "status lines", NR}'
+done
+for u in xperia-enroll.socket; do echo "$u $(systemctl is-active "$u")";done
+[[ -x /usr/bin/fprintd-enroll ]] && echo 'enroll CLI present'
+[[ -x /usr/lib/kscreenlocker_worker ]] && echo 'KDE auth worker present'
+for name in fprintd goodix-secure-storage;do
+  pid=$(systemctl show "$name.service" -p MainPID --value)
+  if [[ $name == fprintd && $pid -gt 1 ]];then
+    base=/usr/lib/modules/$(uname -r)/libexec
+    [[ /proc/$pid/exe -ef $base/egis-fprintd ]] && echo 'daemon image match'
+    [[ /proc/$pid/root/usr/lib/libfprint-2.so.2.0.0 -ef $base/libfprint-2.so.2 ]] && echo 'libfprint image match'
+    [[ /proc/$pid/root/run/phonewave-fingerprint/tail/libexec/helper -ef $base/helper ]] && echo 'helper image match'
+  elif [[ $pid -gt 1 && /proc/$pid/exe -ef /usr/lib/modules/$(uname -r)/libexec/egis-storage ]];then echo 'storage image match';fi
+done
+journalctl -b -t xperia-fp-check --no-pager -o cat -n10 | grep -Ex '(listed [0-5]|device (claimed|released)|broker (new|configured|locked|unavailable)|password configured (True|False)|reader error [a-zA-Z.]+|[a-zA-Z.]+Error: .{1,60})'
+
+exit 0

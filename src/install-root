@@ -1,0 +1,96 @@
+#!/usr/bin/bash
+# Run on the current ARM64 installation. Never partition, format or erase.
+set -euo pipefail
+export LC_ALL=C
+umask 022
+dir=/var/cache/pdx234-arch
+root=/arch-pdx234
+cd "$dir"
+trap 'echo "Arch stage failed at line $LINENO"' ERR
+[[ $(uname -m) == aarch64 && $(uname -r) == 7.3.7-pdx234-p0 && $(id -u xperia) -ge 1000 ]]
+[[ ! -e $root && ! -L $root && ! -L /home && -d /home/xperia ]]
+[[ $(df -Pk / | awk 'END{print $4}') -gt 15000000 ]]
+sha256sum --strict --quiet -c packages.sha256
+# Exclude stale cache entries and include locally built .gz packages.
+mapfile -t archives < <(awk '$2 ~ /^[^/]+\.pkg\.tar\.(xz|zst|gz)$/ {print "./"$2}' packages.sha256)
+[[ $(wc -l <reuse) == 1 && $(wc -l <expected) == $((${#archives[@]} + 1)) ]]
+echo 'verified payload'
+mkdir -m755 "$root"
+db=$root/var/lib/pacman
+mkdir -p "$db/local" "$root"/{dev,proc,sys,run,tmp,home}
+cp /var/lib/pacman/local/ALPM_DB_VERSION "$db/local/"
+# Reuse only verified packages still installed on the phone. Never copy /data or a user directory.
+n=droidloom-base
+v=$(pacman -Q "$n" 2>/dev/null | cut -d' ' -f2)
+grep -Fxq "$n $v" reuse
+pacman -Qk "$n" >/dev/null 2>&1
+cp -a "/var/lib/pacman/local/$n-$v" "$db/local/"
+pacman -Qlq "$n" 2>/dev/null | awk '/^\/(usr|etc)\// && !/\/$/{print substr($0,2)}' |
+  tar -C / --no-recursion -cf - -T - | tar -C "$root" -xpf -
+echo 'retained Droidloom base'
+cat > pacman-local.conf <<'CFG'
+[options]
+Architecture = aarch64
+LocalFileSigLevel = Optional
+SigLevel = Required DatabaseOptional
+CFG
+# All payload bytes are pinned by the boot image and were verified by the host.
+# Mount only inside the temporary installer namespace.
+mount --make-rprivate /
+mount -t proc proc "$root/proc"
+mount --rbind /dev "$root/dev"
+mount --rbind /sys "$root/sys"
+mount -t tmpfs tmpfs "$root/run"
+pacman --root "$root" --dbpath "$db" --cachedir "$dir" --config "$dir/pacman-local.conf" \
+    -U --noconfirm --noprogressbar "${archives[@]}" >pacman.log 2>&1 ||
+    { grep -Ei 'error|conflict|could not|unable|failed' pacman.log |tail -15; exit 1; }
+echo 'installed packages'
+pacman --root "$root" --dbpath "$db" --config "$dir/pacman-local.conf" -Q | sort > installed
+sort expected > wanted
+[[ $(<wanted) == "$(<installed)" ]] || { echo "Unexpected installed package set" >&2; exit 1; }
+! grep -Eq '(^|-)denial(-| )|^phonewave-(image|system) ' installed || exit 1
+grep -q '^device-sony-pdx234 ' installed
+grep -q '^pdx234-hexagonrpc ' installed
+grep -q '^pdx234-keymint ' installed
+if grep -Eq '^(dmail|hapticd|steinerd|braun|alsa-ucm-phonewave|slot-success|rtc-offset|ufs-boot-lpm|zram-swap|radio-addr|rfsd|hexagonrpcd|fastrpc-audio|fingerprint-phonewave|libfprint-phonewave|qcom-keymint) ' installed; then exit 1; fi
+tar -xpf overlay.tar -C "$root"
+chroot "$root" /usr/bin/systemd-sysusers
+chroot "$root" getent group gatekeeper >/dev/null
+[[ -x $root/usr/lib/fprintd && -s $root/usr/lib/libfprint-2.so.2.0.0 ]]
+[[ -f $root/usr/lib/security/pam_fprintd.so ]]
+uid=$(id -u xperia)
+gid=$(id -g xperia)
+chroot "$root" groupadd -g "$gid" xperia
+chroot "$root" useradd -M -u "$uid" -g xperia -G audio,video,render,input -s /bin/bash -d /home/xperia xperia
+# Keep a configured password local. Preserve the locked trial account otherwise.
+getent shadow xperia | cut -d: -f1,2 | chroot "$root" chpasswd -e
+for part in etc/machine-id etc/NetworkManager/system-connections var/lib/bluetooth var/lib/fprint var/lib/upower/charging-threshold-status; do
+  [[ -e /$part && ! -L /$part ]] || continue
+  cp -a --parents "/$part" "$root/"
+done
+# Keep any existing Android state on the phone. No network transfer.
+if [[ -d /var/lib/droidloom/users && ! -L /var/lib/droidloom/users ]]; then
+    mkdir -p "$root/var/lib/droidloom"
+    cp -a /var/lib/droidloom/users "$root/var/lib/droidloom/"
+fi
+ln -sfn /usr/share/zoneinfo/Asia/Tokyo "$root/etc/localtime"
+ln -sfn /run/systemd/resolve/stub-resolv.conf "$root/etc/resolv.conf"
+printf 'xperia\n' >"$root/etc/hostname"
+printf 'LANG=C.UTF-8\n' >"$root/etc/locale.conf"
+mkdir -p "$root/usr/lib/modules" "$root/var/lib/upower"
+chmod 1777 "$root/tmp"
+for unit in NetworkManager bluetooth upower systemd-timesyncd systemd-networkd systemd-resolved; do
+    systemctl --root="$root" enable "$unit.service" >/dev/null
+done
+systemctl --root="$root" mask sshd.service
+chroot "$root" ldconfig
+chroot "$root" systemd-hwdb update
+for exe in startplasmamobile kwin_wayland droidloomctl droidloom-wayland droidloomd ModemManager; do
+    [[ -x $root/usr/bin/$exe ]]
+done
+[[ -x $root/usr/lib/systemd/systemd && -s $root/usr/lib/droidloom/images/images/system.img ]]
+chroot "$root" /usr/bin/python3 -c "import dbus, PyQt6.QtWidgets"
+chroot "$root" /usr/bin/droidloomctl --version || :
+echo 'Arch Linux ARM / Plasma Mobile' > "$root/etc/pdx234-ready"
+sync
+echo 'arch-stage-complete'

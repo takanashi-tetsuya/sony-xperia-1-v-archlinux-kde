@@ -1,0 +1,16 @@
+#!/bin/bash
+# Compare against the locked boot inputs without replacing the active cache.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+export PDX234_FP_OUT
+PDX234_FP_OUT=$(mktemp -d "$X/build/p6/compare.XXXXXXXX")
+printf 'Isolated P6 build in %s\n' "$PDX234_FP_OUT"
+bash p6/compile
+bash p6/cc
+bash p6/build-uff
+diff -qr "$X/build/p6/current/" "$PDX234_FP_OUT/current/"
+for binary in helper arch/libfprint-2.so.2 kde-enroll-auth xperia-authorize; do
+    cmp "$X/build/p6/$binary" "$PDX234_FP_OUT/$binary"
+done
+echo 'ET617, storage, Gatekeeper, fprintd, libfprint and KDE binaries match the locked inputs'

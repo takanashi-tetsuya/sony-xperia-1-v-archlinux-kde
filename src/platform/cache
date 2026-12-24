@@ -1,0 +1,23 @@
+#!/bin/bash
+# Use the same signed ALARM snapshot as packages.tsv.
+set -euo pipefail
+source "$(dirname "$0")/../env"
+cd "$X/build/pkgs"
+pkg=zram-generator-1.2.1-1-aarch64.pkg.tar.xz
+verify() {
+    sha256sum --quiet -c "$X/src/platform/zram.sha256"
+    gpgv --keyring "$X/build/keyrings/archlinuxarm.bin" "$pkg.sig" "$pkg"
+}
+if [[ ! -e $pkg && ! -e $pkg.sig ]]; then
+    temp=$(mktemp -d zram.XXXXXXXX)
+    (
+        cd "$temp"
+        tar xOf "$X/build/db/extra.db" zram-generator-1.2.1-1/desc |
+            awk '/^%PGPSIG%/{getline;print}' | base64 -d >"$pkg.sig"
+        curl --proto '=https' -fsSL --max-time 60 -o "$pkg" "https://de3.mirror.archlinuxarm.org/aarch64/extra/$pkg"
+        verify
+        mv -n "$pkg" "$pkg.sig" ../
+    )
+    rmdir "$temp"
+fi
+verify

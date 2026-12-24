@@ -1,0 +1,83 @@
+#!/bin/bash
+set -eu
+uid=$(id -u xperia)
+u() { runuser -u xperia -- env HOME=/home/xperia XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "$@"; }
+a() { u timeout 7 adb -s 10.177.0.2:5555 shell "$@"; }
+faults() { journalctl -k -b -o cat --no-pager |grep -ic 'gpu fault' || :; }
+u timeout 18 droidloomctl status |grep -F 'Android is ready'
+if [[ $1 == density ]]; then u timeout 18 droidloomctl dpi 150; fi
+if [[ $1 == try-settings ]]; then
+    echo "gpu-faults-before $(faults)"
+    u timeout 18 droidloomctl launch com.android.settings
+    sleep 3
+fi
+u timeout 5 adb devices -l | awk '$1=="10.177.0.2:5555" {print "Android", $2, ($0 ~ /device:droidloom/ ? "expected-device":"check-model")}'
+if ! u timeout 5 adb -s 10.177.0.2:5555 get-state 2>/dev/null |grep -qx device; then
+    ip -4 route get 10.177.0.2 |grep -q 'src 10.177.0.1 ' || exit 3
+    u timeout 8 adb connect 10.177.0.2:5555
+    sleep 1
+fi
+[[ $(a getprop ro.serialno) == droidloom || $(a getprop ro.product.device) == droidloom || $(a getprop ro.product.model) == Droidloom ]] || { echo 'Unconfirmed cell';exit 3; }
+if [[ $1 == android-fx ]];then
+  for key in animator_duration_scale transition_animation_scale window_animation_scale;do echo "$key $(a settings get global "$key")";done
+  echo "navigation_mode $(a settings get secure navigation_mode)"
+  for f in /home/xperia/.local/share/applications/{org.xperia.Android,droidloom-*}.desktop; do
+    [[ -f $f && ! -L $f ]] || continue
+    if grep -Eq '^X-Droidloom-Package=com.android.settings$|^X-Xperia-Droidloom-Settings=true$' "$f"; then
+      grep -E '^(Icon|X-Xperia-Droidloom-Settings|NoDisplay)=' "$f"|cut -c1-140
+    fi
+  done
+  exit
+fi
+info() {
+    echo "gpu-faults $(faults)"
+    for p in ro.hardware.egl ro.hardware.vulkan debug.hwui.renderer ro.hwui.use_vulkan; do echo "$p $(a getprop "$p")";done
+    a wm density
+    a dumpsys gfxinfo com.android.settings |grep -Ei 'pipeline|total frames rendered|^janky frames|^graphics info'|head -6
+    a dumpsys activity activities |grep -E 'mResumedActivity|topResumedActivity' |grep -c 'com.android.settings/' || :
+    a dumpsys display |grep -E 'DisplayDeviceInfo.*(Droidloom|droidloom)'|grep -Eo '[0-9]+ x [0-9]+|density [0-9]+'|tail -10
+    journalctl -k -b --no-pager -o cat | grep 'offending task: .*com.android.settings' |tail -2 || :
+}
+case "$1" in
+  keyboard-watch)
+    a ime list -a -s |head -8
+    u timeout 14 gdbus monitor --session --dest org.kde.KWin --object-path /VirtualKeyboard |grep --line-buffered -E "Changed|[vV]isible" |head -45 || :
+    exit;;
+  keyboard-*)
+    a settings get secure default_input_method
+    a ime list -s |head -5
+    a dumpsys input_method |grep -Eo 'm(ShowRequested|InputShown|SystemReady|ShowExplicitlyRequested|ShowForced|ImeWindowVis|InputMethodWindowVisible|ShowImeWithHardKeyboard|Interactive)=[^ ]+'|head -13
+    a settings get secure show_ime_with_hard_keyboard
+    if [[ $1 == keyboard-reset ]];then
+        u busctl --user set-property org.kde.KWin /VirtualKeyboard org.kde.kwin.VirtualKeyboard active b false
+        sleep .32
+        u busctl --user call org.kde.KWin /VirtualKeyboard org.kde.kwin.VirtualKeyboard forceActivate
+    fi
+    if [[ $1 == keyboard-force ]];then u busctl --user call org.kde.KWin /VirtualKeyboard org.kde.kwin.VirtualKeyboard forceActivate;fi
+    if [[ $1 == keyboard-auto || $1 == keyboard-always ]];then
+       mode=1
+       [[ $1 != keyboard-always ]] || mode=2
+       u busctl --user set-property org.kde.KWin /VirtualKeyboard org.kde.kwin.VirtualKeyboard mode i "$mode"
+    fi
+    exit;;
+  kde-open|kde-hide)
+    act=settings; [[ $1 != kde-hide ]] || act=hide
+    u timeout 7 python3 -I -B -u "/usr/lib/modules/$(uname -r)/libexec/android-nav.py" "$act"
+    sleep 4;info;exit;;
+  android-info) info;exit;;
+  density) info;exit;;
+  render-gl|render-vk)
+    mode=skiagl; [[ $1 != render-vk ]] || mode=skiavk
+    a am force-stop com.android.settings
+    a setprop debug.hwui.renderer "$mode"
+    [[ $(a getprop debug.hwui.renderer) == "$mode" ]] ;;
+  try-settings) info;sleep 9;info;exit;;
+  close-settings) a am force-stop com.android.settings;exit;;
+  *) exit 64;;
+esac
+echo "gpu-faults-before $(faults)"
+u timeout 18 droidloomctl launch com.android.settings
+sleep 3
+info
+sleep 9
+info

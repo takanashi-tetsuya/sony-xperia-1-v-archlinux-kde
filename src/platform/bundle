@@ -1,0 +1,34 @@
+# Sourced by src/build. Keep changes in the boot image until a new root is installed.
+(
+    set -euo pipefail
+    dir=$src/platform
+    dest=$b/platform
+    mkdir -p "$dest" "$u/paths.target.wants"
+    bash "$dir/cache"
+    pkg=$X/build/pkgs/zram-generator-1.2.1-1-aarch64.pkg.tar.xz
+    tar xOf "$pkg" usr/lib/systemd/system-generators/zram-generator >"$dest/zram-generator"
+    chmod 755 "$dest/zram-generator"
+    tar xOf "$pkg" usr/share/licenses/zram-generator/LICENSE >"$dest/zram.LICENSE"
+    tar xOf "$pkg" usr/lib/systemd/system/systemd-zram-setup@.service |
+        sed "s|/usr/lib/systemd/system-generators/zram-generator|/usr/lib/modules/%v/platform/zram-generator|g" >"$dest/systemd-zram-setup@.service"
+    [[ $(grep -c '/platform/zram-generator --' "$dest/systemd-zram-setup@.service") == 2 ]]
+    if [[ $kind == dev ]];then install -m644 "$dir/check" "$dest/";fi
+    install -m644 "$dir"/{clock.py,slot.py,radio.py,zram-generator.conf} "$dest/"
+    bash "$dir/build-qbootctl" "$dest"
+    install -m644 "$dir/"{slot-success.service,pdx234-bt@.service,pdx234-clock*.service,pdx234-clock-save.path} "$u/"
+    ln -s ../slot-success.service "$u/multi-user.target.wants/"
+    ln -s ../pdx234-clock.service "$u/sysinit.target.wants/"
+    ln -s ../pdx234-clock-save.path "$u/paths.target.wants/"
+    # Same basename takes precedence over the old package in /usr/lib.
+    sed "s|@RELEASE@|$v|g" "$dir/85-phone-radio-addr.rules" >"$dest/85-phone-radio-addr.rules"
+    grep -Fq "/usr/lib/modules/$v/platform/radio.py" "$dest/85-phone-radio-addr.rules"
+    if [[ ${PDX234_RPC_TRIAL:-0} == 1 ]]; then
+        source "$dir/rpc-trial"
+    fi
+    # Leave UFS clock scaling, Hibern8 and gating to ufshcd. Keep OTA rollback
+    # possible without removing any packages or overrides from the old root.
+    for old in radio-addr-bluetooth.service rfsd@.service zram-swap.service ufs-boot-lpm.service ufs-boot-lpm-release.service \
+               rtc-offset.service rtc-offset-sync.service rtc-offset-sync.path; do
+        ln -s /dev/null "$u/$old"
+    done
+)

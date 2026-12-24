@@ -1,0 +1,32 @@
+# PDX234 uses SSC directly through the Arch iio-sensor-proxy package.
+# Keep the former package inactive for boot-only rollback.
+install -m755 "$src/p3/ready" "$x/ssc-ready"
+ln -s /dev/null "$u/steinerd.service"
+install -Dm644 "$src/p3/udev.conf" "$u/systemd-udevd.service.d/81-xperia.conf"
+install -m644 "$src/p3/81-xperia-ssc.rules" "$x/"
+install -Dm644 "$src/p3/ssc.conf" "$u/iio-sensor-proxy.service.d/75-xperia.conf"
+if [[ $kind == test ]]; then
+    printf "[Service]\nEnvironment=G_MESSAGES_DEBUG=all\n" > "$u/iio-sensor-proxy.service.d/90-trace.conf"
+    install -m755 "$src/p3/check" "$x/sensor-check"
+    install -m644 "$src/p3/probe.py" "$x/sensor-probe.py"
+    sed -i '/get-property.*org.steinerd/d' "$x/kde-check.py"
+fi
+# Plasma 6.8 uses org.sigxcpu.Feedback.Haptic. Limit library and schema paths
+# to that daemon and rely on logind to grant the active seat access.
+ln -s /dev/null "$u/hapticd.service"
+install -m644 "$src/p3/72-xperia-feedback.rules" "$x/"
+fb=$b/xperia-feedback
+install -d "$fb"/{lib,schema,share/feedbackd/themes}
+bash "$src/p3/prepare" "$X/build/$tag/feedback-pkgs"
+fdroot=$X/build/$tag/feedback-pkgs/usr
+install -m755 "$fdroot/lib/feedbackd" "$fb/"
+for lib in libgmobile.so.0 libgsound.so.0;do
+    install -m644 "$fdroot/lib/$lib" "$fb/lib/"
+done
+install -m644 "$fdroot/share/feedbackd/themes/default.json" "$fb/share/feedbackd/themes/"
+install -m644 "$fdroot/share/glib-2.0/schemas/org.sigxcpu.feedbackd.gschema.xml" "$fb/schema/"
+glib-compile-schemas --strict "$fb/schema"
+install -m755 "$src/p3/feedbackd" "$tel/bin/feedbackd"
+if [[ $kind == test ]]; then
+    install -m755 "$src/p3/haptics" "$x/haptics"
+fi

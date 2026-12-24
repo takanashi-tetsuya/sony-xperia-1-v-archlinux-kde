@@ -1,0 +1,14 @@
+#!/bin/bash
+set -eu
+base=$(dirname "$(dirname "$0")")
+name=${0##*/}
+export PATH="$base/bin:$PATH" LD_LIBRARY_PATH="$base/lib" QML_IMPORT_PATH="$base/qml" QT_PLUGIN_PATH="$base/plugins"
+export XDG_DATA_DIRS="${base%/*}/plasma-data:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+if [[ $name == spacebar-daemon ]]; then
+    # Wait for MM to advertise messaging, including on cold boot.
+    for ((i=0;i<70;i++));do
+        if LC_ALL=C timeout 3 mmcli -m any -K 2>/dev/null |grep -Eq 'modem.generic.state +: (registered|connected)$'; then break;fi
+        sleep 1
+    done
+fi
+exec "$base/libexec/$name" "$@"

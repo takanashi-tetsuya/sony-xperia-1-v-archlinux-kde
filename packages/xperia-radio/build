@@ -1,0 +1,21 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Build the Xperia adapter using the Bionic runtime already in this image.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+vendor=$(realpath -e "${1:?vendor files}")
+runtime=$(realpath -e "${2:?Bionic runtime}")
+out=$(realpath -e "${3:?new staging directory}")
+[[ -d $out && -z $(ls -A "$out") ]]
+(cd "$vendor"; sha256sum --quiet -c "$here/vendor.sha256")
+(cd "$runtime"; sha256sum --strict --quiet -c "$here/runtime.sha256")
+install -m600 "$vendor/libmiscta.so" "$out/"
+install -m700 "$vendor/tad-ro" "$out/"
+install -m600 "$here/start.py" "$out/"
+install -m644 "$here/firmware.sha256" "$out/"
+"${CROSS_COMPILE:-aarch64-linux-gnu-}gcc" -Wall -Wextra -Werror -O2 -nostdlib -fPIE -pie \
+    -Wl,--hash-style=both,-z,now,-z,relro,--allow-shlib-undefined,--dynamic-linker=/system/bin/linker64 \
+    -o "$out/sony-qmi" "$here/sony.c" -L"$out" -L"$runtime" -lmiscta -lc
+chmod 700 "$out/sony-qmi"
+# A toolchain change needs explicit review before replacing the phone-tested binary.
+(cd "$out"; sha256sum --quiet -c "$here/adapter.sha256" "$here/vendor.sha256")

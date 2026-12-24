@@ -1,0 +1,33 @@
+# Local candidate. Add a verified maintainer and public source URL before submission.
+# Initial AArch64 packaging of the Xperia 1 V orientation bridge.
+pkgname=steinerd-sensor-proxy
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Expose steinerd orientation to KWin using the SensorProxy interface'
+arch=('aarch64')
+buildarch=8
+license=('MIT')
+depends=('glibc' 'systemd-libs' 'iio-sensor-proxy' 'steinerd')
+makedepends=('systemd')
+checkdepends=('dbus' 'python-dbus' 'python-gobject')
+source=('sensor.c' 'test-sensor.py' '75-xperia.conf' 'LICENSE')
+sha256sums=(
+  bd57b9b1100e38047e3a623f5d8b8befa8391329041546241f552898cd2efba2
+  4902af7cd9aa0aaf623dd4961023c93b6094827a148afa224aad1cca0d616fb1
+  304c7c27fc94b34ed8f8d51381e09ad0fe72edd63dbf40b03b64b00641f61265
+  fac45a979210d212256874ed7ef116923085f8871278e7fa8bd93019b9c62d17
+)
+
+build() {
+  cc $CFLAGS $CPPFLAGS -Wall -o host-sensor sensor.c $LDFLAGS -lsystemd
+}
+
+check() {
+  dbus-run-session -- python test-sensor.py
+}
+
+package() {
+  install -Dm755 host-sensor "$pkgdir/usr/lib/$pkgname"
+  install -Dm644 75-xperia.conf "$pkgdir/usr/share/doc/$pkgname/75-xperia.conf"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

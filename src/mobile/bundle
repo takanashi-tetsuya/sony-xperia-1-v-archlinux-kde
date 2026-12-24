@@ -1,0 +1,23 @@
+# Qt Quick applications, on the local display. No user data in the boot image.
+install -d "$x/mobile"
+install -m644 "$src"/mobile/{main,camera}.py "$src"/mobile/Camera.qml "$x/mobile/"
+for spec in "Camera camera camera-photo 相機"; do
+    read -r app arg icon label <<<"$spec"
+    cat > "$b/plasma-data/applications/org.xperia.$app.desktop" <<DESK
+[Desktop Entry]
+Type=Application
+Name=Xperia $app
+Name[zh_TW]=Xperia $label
+Name[zh_HK]=Xperia $label
+Exec=/usr/bin/python3 -I -B /usr/lib/modules/$v/libexec/mobile/main.py $arg
+Icon=$icon
+Terminal=false
+StartupNotify=true
+Categories=Qt;KDE;$(if [[ $app == Camera ]];then echo 'Graphics;Photography';else echo 'Network;Telephony';fi);
+DESK
+done
+if [[ $kind == test ]];then
+    install -m644 "$src/testing/mobile-test.py" "$x/"
+    install -m644 "$src/testing/voice-test.py" "$x/"
+    install -m755 "$src/testing/voice-path" "$x/"
+fi

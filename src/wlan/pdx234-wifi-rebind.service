@@ -1,0 +1,13 @@
+[Unit]
+Description=Restore the development WCN7850 binding after the timer trial
+After=pdx234-wifi-sleep.service
+ConditionPathExists=/run/pdx234-parallel/pending
+StartLimitIntervalSec=30
+StartLimitBurst=2
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB /usr/lib/modules/%v/libexec/parallel.py restore
+TimeoutStartSec=15
+Restart=on-failure
+RestartSec=1

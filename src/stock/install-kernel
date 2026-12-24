@@ -1,0 +1,42 @@
+#!/bin/bash
+# Install from our boot kernel build. Leave host symlinks and the four original
+# sensor modules in the temporary directory only.
+set -euo pipefail
+umask 022
+source "$(dirname "$0")/../env"
+objects=$(realpath -e "$1")
+k=$X/build/boot-kernel/obj
+(cd "$X/build/boot-kernel"; sha256sum --quiet -c inputs.sha256)
+v=7.3.7-pdx234-p0
+[[ $(cat "$k/include/config/kernel.release") == "$v" ]]
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+make -s -C "$k" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LOCALVERSION=-pdx234-p0 \
+    INSTALL_MOD_PATH="$tmp" INSTALL_MOD_STRIP=1 -j10 modules_install
+src=$tmp/lib/modules/$v
+tree=$objects/modules
+mkdir "$tree"
+skip=()
+for sensor in imx563 imx650 imx663 imx888; do
+    skip+=("--exclude=kernel/drivers/media/i2c/$sensor.ko.zst")
+done
+(cd "$src"; tar "${skip[@]}" -cf - kernel modules.*) | tar -C "$tree" -xf -
+# Match every byte except the 20-byte ELF build ID. Do not modify the modules.
+digest=$(python3 -IB "$X/src/stock/module-set.py" "$tree")
+[[ $digest == 373d71b28fa615833abc6602550e37d6eca36352b5b3a27a8d5d1ea63d2aaf74 ]] || {
+    echo "Unreviewed base modules or index drift: $digest" >&2; exit 1;
+}
+install -m644 "$k/System.map" "$tree/"
+# Do not ship workstation paths in the readable config.
+sed -e 's|^CONFIG_INITRAMFS_SOURCE=.*|CONFIG_INITRAMFS_SOURCE="init.cpio"|' \
+    -e 's|^CONFIG_EXTRA_FIRMWARE_DIR=.*|CONFIG_EXTRA_FIRMWARE_DIR="firmware"|' \
+    "$k/.config" >"$tree/config"
+bash "$X/src/voice/build-module" "$objects/voice"
+install -m644 "$objects/voice/module/q6apm-dai.ko.zst" "$tree/kernel/sound/soc/qcom/qdsp6/"
+if [[ ${PDX234_HAPTICS:-rom} == rom ]]; then
+    rom=$X/packages/xperia-haptics/rom
+    bash "$rom/build" "$objects/rom" "$k"
+    zstd -q -19 -c "$objects/rom/cs40l25.ko" >"$tree/kernel/drivers/input/misc/cs40l25.ko.zst"
+    bash "$rom/reindex" "$tree" "$objects"
+fi
+(cd "$tree"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$objects/kernel.sha256"

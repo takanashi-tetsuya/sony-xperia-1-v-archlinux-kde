@@ -1,0 +1,41 @@
+#!/bin/bash
+# Only on the paired development image. Leave /etc/pam.d and passwords alone.
+set -euo pipefail
+export LC_ALL=C
+cd "$(dirname "$0")"
+[[ $(id -u xperia) == 1000 && $(passwd -S xperia | cut -d' ' -f2) == P ]]
+[[ $(pacman -Q plasma-mobile) == 'plasma-mobile 6.8.4-1' ]]
+[[ $(pacman -Q kwallet) == 'kwallet 6.33.0-1' ]]
+[[ -x /usr/bin/plasma-keyboard && -f /usr/share/wayland-sessions/plasma-mobile.desktop ]]
+[[ ! -e /etc/pam.d/plasmalogin && ! -L /etc/pam.d/plasmalogin ]]
+# Don't take over another display manager or an existing custom login policy.
+[[ ! -e /etc/systemd/system/display-manager.service ]]
+[[ ! -L /etc/plasmalogin.conf ]]
+if [[ -e /etc/plasmalogin.conf ]]; then
+    [[ $(<login.conf) == "$(< /etc/plasmalogin.conf)" ]]
+fi
+sha256sum --quiet -c login.sha256
+files=()
+expected=()
+for package in kwallet-pam plasma-login-manager; do
+    if version=$(pacman -Q "$package" 2>/dev/null); then
+        [[ $version == "$package 6.8.4-1" ]]
+    else
+        files+=("./$package-6.8.4-1-aarch64.pkg.tar.xz")
+        expected+=("$package 6.8.4-1")
+    fi
+done
+if (( ${#files[@]} )); then
+    proposed=$(pacman -Up --print-format '%n %v' "${files[@]}" | sort)
+    [[ $proposed == "$(printf '%s\n' "${expected[@]}" | sort)" ]]
+    pacman -U --needed --noconfirm "${files[@]}"
+fi
+[[ -x /usr/bin/plasmalogin && -f /usr/lib/security/pam_kwallet5.so ]]
+grep -Eq '^-auth +optional +pam_kwallet5.so' /usr/lib/pam.d/plasmalogin
+grep -Eq '^-session +optional +pam_kwallet5.so +auto_start' /usr/lib/pam.d/plasmalogin
+systemd-sysusers plasmalogin.conf
+systemd-tmpfiles --create plasmalogin.conf
+if [[ ! -e /etc/plasmalogin.conf ]]; then
+    (set -C; umask 022; cat login.conf >/etc/plasmalogin.conf)
+fi
+echo 'Plasma Login packages ready'

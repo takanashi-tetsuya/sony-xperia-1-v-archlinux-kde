@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Xperia Mobile Data
+Name[zh_TW]=Xperia 行動網路
+Type=Application
+Exec=/usr/bin/python3 -I -B /usr/local/lib/xperia/radio.py
+Icon=plasma-mobile-phone
+Categories=Settings;Network;

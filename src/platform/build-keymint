@@ -1,0 +1,25 @@
+#!/bin/bash
+set -euo pipefail
+source "$(dirname "$0")/../env"
+cd "$X"
+base=$X/build/packaging
+mkdir -p "$base"
+out=$(mktemp -d "$base/keymint.XXXXXXXX")
+component=keymint
+package_name=pdx234-keymint
+mkdir "$out/recipe"
+cp packages/pdx234-keymint/* "$out/recipe/"
+for archive in quic-teec-736419e25a2036aac3292a10a93e394a90750ca3 QCBOR-a3fce5f34d7b30f12d7b9161185171c6fe137737; do
+    cached="$X/build/platform/sources/$archive.tar.gz"
+    # makepkg verifies both locations against the same locked source hashes.
+    [[ -f $cached ]] || cached="$D/candidate/fingerprint/${archive%-*}.tar.gz"
+    cp "$cached" "$out/recipe/$archive.tar.gz"
+done
+export PDX234_TARGET_CC=aarch64-linux-gnu-gcc
+source "$X/src/platform/makepkg-arm64"
+tar xOf "$pkg" usr/lib/pdx234-keymint/qcom-keymintd >"$out/check.elf"
+readelf -h "$out/check.elf" |grep 'Machine:.*AArch64'
+if readelf -l "$out/check.elf" |grep INTERP;then exit 1;fi
+tar xOf "$pkg" .PKGINFO |grep -Fx 'arch = aarch64'
+sha256sum "$pkg"
+printf '%s\n' "$pkg" >"$base/last-keymint"

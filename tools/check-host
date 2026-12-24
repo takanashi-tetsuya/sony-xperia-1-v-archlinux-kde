@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Host tests only. No access to the phone or to a firmware dump.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+for test in src/platform/test.py src/platform/test-radio.py     packages/xperia-audio/test_calibration.py packages/xperia-haptics/rom/test.py     packages/xperia-sony-usb/test_viewfinder.py; do
+    python3 -B "$test"
+done
+(cd packages/pdx234-peripherals && python3 -BS -m unittest test_nfc)
+(cd packages/xperia-audio/feedback && python3 -BS -m unittest)
+if [[ ${1:-} == --full ]]; then
+    mkdir -p build
+    for pkg in xperia-camera xperia-ims; do
+        CARGO_TARGET_DIR="$PWD/build/$pkg" cargo test --locked --manifest-path "packages/$pkg/Cargo.toml"
+    done
+    make -C packages/xperia-sony-usb check BUILD="$PWD/build/uvc"
+fi

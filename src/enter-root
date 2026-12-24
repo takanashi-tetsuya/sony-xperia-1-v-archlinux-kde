@@ -1,0 +1,21 @@
+root=
+for i in $(seq 30); do
+    root=$(part userdata)
+    [ -n "$root" ] && break
+    sleep 1
+done
+[ -n "$root" ] || rescue "userdata unavailable"
+key-held && rescue "Volume key held"
+mkdir /store
+mount -t ext4 -o rw "$root" /store || rescue "userdata mount"
+src=/store/arch-pdx234
+next=/store/arch-pdx234-pacman
+if [ -d "$next" ] && [ ! -L "$next" ] &&
+   [ -f "$next/etc/pdx234-ready" ] && [ -x "$next/usr/lib/systemd/systemd" ] &&
+   [ -f "$next/etc/pdx234-pacman-v1" ] && [ ! -L "$next/etc/pdx234-pacman-v1" ] &&
+   [ "$(cat "$next/etc/pdx234-pacman-v1")" = committed-v1 ]; then
+    src=$next
+fi
+[ ! -L "$src" ] && [ -f "$src/etc/pdx234-ready" ] && [ -x "$src/usr/lib/systemd/systemd" ] || rescue "Missing Arch root"
+mount --bind "$src" /newroot || rescue "Arch bind"
+mount --bind /store/home /newroot/home || rescue "User home"

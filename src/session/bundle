@@ -1,0 +1,39 @@
+# Sourced by the image builder before the graphical session starts.
+install -m755 "$src/session/"{enable-sleep,select-output,start-mobile,scale,open-camera,restore-charge-limit} "$x/"
+install -m644 "$src/session/"pdx234-*.service "$u/"
+install -m755 "$src/release/pdx234-upgrade-check" "$x/"
+install -m644 "$src/release/abi.lock" "$x/"
+bash "$src/session/build-panel" "$x/xperia-panel-on"
+install -m644 "$src/session/unlock-display.py" "$x/"
+user_units="$b/systemd/user"
+wants="$user_units/graphical-session.target.wants"
+install -d "$wants"
+while read -r name command; do
+    unit="xperia-$name.service"
+    cat >"$user_units/$unit" <<UNIT
+[Unit]
+Description=Xperia $name
+ConditionUser=xperia
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+StartLimitIntervalSec=90
+StartLimitBurst=5
+
+[Service]
+Type=exec
+ExecStart=$command
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=10
+UNIT
+    ln -s "../$unit" "$wants/$unit"
+done <<'UNITS'
+unlock-display /usr/bin/python3 -I -B -u /usr/lib/modules/%v/libexec/unlock-display.py
+android-nav /usr/bin/python3 -I -B -u /usr/lib/modules/%v/libexec/android-nav.py serve
+voice /usr/bin/python3 -I -B -u /usr/lib/modules/%v/libexec/mobile/agent.py
+feedbackd /usr/lib/modules/%v/kde-phone/bin/feedbackd
+modem-daemon /usr/lib/modules/%v/kde-phone/bin/modem-daemon
+kde-telephony-daemon /usr/lib/modules/%v/kde-phone/bin/kde-telephony-daemon
+spacebar-daemon /usr/lib/modules/%v/kde-phone/bin/spacebar-daemon
+scale /usr/lib/modules/%v/libexec/scale
+UNITS

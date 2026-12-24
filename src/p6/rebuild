@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+[[ $# == 1 && $1 =~ ^[0-9]+$ ]]
+bash p6/compile
+bash p6/build-uff
+bash p6/cc
+bash p5/rebuild "$1"
+bash p6/verify "$1"

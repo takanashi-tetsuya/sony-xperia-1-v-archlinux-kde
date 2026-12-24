@@ -1,0 +1,17 @@
+[Unit]
+Description=Timed Xperia disconnected Wi-Fi fallback
+DefaultDependencies=no
+Before=sleep.target
+StopWhenUnneeded=yes
+ConditionPathExists=/run/pdx234-parallel/request
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+UMask=0077
+ExecStart=/usr/bin/python3 -IB /usr/lib/modules/%v/libexec/parallel.py pre
+ExecStop=/usr/bin/python3 -IB /usr/lib/modules/%v/libexec/parallel.py restore
+ExecStopPost=-/usr/bin/sh -c 'if test -f /run/pdx234-parallel/pending; then exec /usr/bin/systemctl --no-block start pdx234-wifi-rebind.service; fi'
+
+[Install]
+WantedBy=sleep.target

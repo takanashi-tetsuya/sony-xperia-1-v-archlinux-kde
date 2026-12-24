@@ -1,0 +1,43 @@
+#!/usr/bin/bash
+# Sourced by manage only in the verified, committed root. Never restart live daemons.
+set -Eeuo pipefail
+cd "$dir"
+sha256sum --strict --quiet -c msm.sha256
+packages=(qrtr rmtfs tqftpserv)
+archives=()
+for name in "${packages[@]}"; do
+    [[ $(pacman -Q "$name") == "$name 2026.10.27-4" ]]
+    file="$name-2026.10.27-5-aarch64.pkg.tar.gz"
+    awk -v file="$file" '$2 == file {found++} END {exit found != 1}' msm.sha256
+    archives+=("./$file")
+done
+[[ $(wc -l <msm.sha256) == 3 && ! -e /var/lib/pacman/db.lck ]]
+pacman -Dk >/dev/null
+pacman -Qk "${packages[@]}" >/dev/null
+for service in ModemManager rmtfs tqftpserv; do
+    systemctl is-active --quiet "$service"
+done
+# Only the three preverified local archives are accepted in this transaction.
+work=$(mktemp -d /run/pdx234-msm.XXXXXXXX)
+trap 'rm -f "$work/local.conf"; rmdir "$work"' EXIT
+cat >"$work/local.conf" <<'CFG'
+[options]
+Architecture = aarch64
+SigLevel = Required DatabaseOptional
+LocalFileSigLevel = Optional
+CFG
+pm=(pacman --config "$work/local.conf" --noconfirm)
+before=$(pacman -Q | sort)
+expected=$(printf '%s 2026.10.27-5\n' "${packages[@]}" |sort)
+got=$("${pm[@]}" -Up --print-format '%n %v' "${archives[@]}" | sort)
+[[ $got == "$expected" ]]
+timeout 8 mmcli -m any --voice-list-calls 2>&1 | grep -qi 'no calls'
+umask 022
+"${pm[@]}" -U --noprogressbar "${archives[@]}"
+after=$(pacman -Q | sort)
+wanted=$(sed -E 's/^(qrtr|rmtfs|tqftpserv) 2026\.10\.27-4$/\1 2026.10.27-5/' <<<"$before")
+[[ $after == "$wanted" ]]
+pacman -Dk >/dev/null
+pacman -Qk "${packages[@]}" >/dev/null
+sync -f /
+echo 'modem packages upgraded; reboot required'

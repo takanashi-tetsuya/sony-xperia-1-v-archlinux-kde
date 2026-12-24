@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: MIT
+# Adapted from Phonewave's linux-msm recipe. See LICENSE.phonewave.
+pkgbase=pdx234-linux-msm
+pkgname=(qrtr rmtfs tqftpserv)
+pkgver=2026.10.27
+pkgrel=5
+arch=(aarch64)
+url=https://github.com/linux-msm
+license=(BSD-3-Clause MIT)
+options=(!strip !debug !lto)
+_qrtr=29e36ae164389580a0f8ea7a7fdb728140ae978d
+_rmtfs=b30a3eb38f9af283f18dbd3c7755653efc52c094
+_tqftpserv=eb4b9a04ff92d2753ededf32cc3b6ed287f6e29b
+source=("qrtr-$_qrtr.tar.gz::https://codeload.github.com/linux-msm/qrtr/tar.gz/$_qrtr"
+        "rmtfs-$_rmtfs.tar.gz::https://codeload.github.com/linux-msm/rmtfs/tar.gz/$_rmtfs"
+        "tqftpserv-$_tqftpserv.tar.gz::https://codeload.github.com/linux-msm/tqftpserv/tar.gz/$_tqftpserv"
+        rmtfs.service tqftpserv.service tqftpserv-stock.service tqftpserv-stock tqftpserv-carrier.patch LICENSE.phonewave)
+sha256sums=(
+    66f846c447a0a0302e7dd9b5450c38945081100b04697bb9eb39994c45ddae4e
+    058da51cac48b247c0e7494c02e4330916accbc92da29757b547a2faf78c4b27
+    a8739ad1c8c8d159ed8f83fc3b20020d222557343a634e0308fc535f80dcaaf7
+    220ce20419ea4c45fda513b4dd74df7dfb9630e1651b7657e78308254fceadc0
+    2b51513a20e5bef4a723d95bca232c7d8538b04caf39c1ab89db067912838802
+    981406024cece88ae3d881fa0902621e214560b2c3eaf2239250ef4702625e2b
+    7457c900cc479bdc1148b429063a03553a0dd84ff9283efc05329b7162efb3df
+    5133d56469a7b69a356d1255df74104218178a093fc835ec57b0dab2af20b85d
+    b9a62cdf14abbf0025d9156a93ec99b218b4bf5fba7ae6304dceabba8a8cd628
+)
+
+prepare() {
+  patch -d "tqftpserv-$_tqftpserv" -Np1 --fuzz=0 < tqftpserv-carrier.patch
+}
+
+build() {
+  local cc=("${CC:-cc}" -O2 -Wall)
+  if [[ -n ${PDX234_SYSROOT:-} ]]; then
+    cc+=("--sysroot=$PDX234_SYSROOT" -isystem "$PDX234_SYSROOT/usr/include"
+         "-B$PDX234_SYSROOT/usr/lib" "-Wl,-rpath-link,$PDX234_SYSROOT/usr/lib")
+  fi
+  local q=$srcdir/qrtr-$_qrtr r=$srcdir/rmtfs-$_rmtfs t=$srcdir/tqftpserv-$_tqftpserv
+  cd "$q"
+  "${cc[@]}" -shared -fPIC -Iinclude -Wl,-soname,libqrtr.so.1 lib/logging.c lib/qmi.c lib/qrtr.c -o libqrtr.so.1.2
+  ln -sf libqrtr.so.1.2 libqrtr.so.1
+  ln -sf libqrtr.so.1 libqrtr.so
+  "${cc[@]}" -Iinclude src/addr.c src/cfg.c -L. -lqrtr -o qrtr-cfg
+  "${cc[@]}" -Iinclude src/lookup.c -L. -lqrtr -o qrtr-lookup
+  cd "$r"
+  "${cc[@]}" -I"$q/include" qmi_rmtfs.c rmtfs.c rproc.c sharedmem.c storage.c util.c \
+    -L"$q" -lqrtr -ludev -lpthread -o rmtfs
+  cd "$t"
+  "${cc[@]}" -I"$q/include" -DHAVE_XZ -DHAVE_ZSTD translate.c tqftpserv.c xz-decompress.c zstd-decompress.c \
+    -L"$q" -lqrtr -llzma -lzstd -o tqftpserv
+}
+
+package_qrtr() {
+  pkgdesc='Qualcomm IPC Router library and tools'
+  depends=(glibc)
+  provides=(libqrtr.so)
+  cd "$srcdir/qrtr-$_qrtr"
+  install -Dm755 libqrtr.so.1.2 -t "$pkgdir/usr/lib"
+  ln -s libqrtr.so.1.2 "$pkgdir/usr/lib/libqrtr.so.1"
+  ln -s libqrtr.so.1 "$pkgdir/usr/lib/libqrtr.so"
+  install -Dm644 include/libqrtr.h -t "$pkgdir/usr/include"
+  install -Dm755 qrtr-cfg qrtr-lookup -t "$pkgdir/usr/bin"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/qrtr"
+  install -Dm644 "$srcdir/LICENSE.phonewave" -t "$pkgdir/usr/share/licenses/$pkgname"
+}
+
+package_rmtfs() {
+  pkgdesc="Qualcomm modem file system service, from the phone's own partitions"
+  depends=(glibc qrtr systemd-libs)
+  cd "$srcdir/rmtfs-$_rmtfs"
+  install -Dm755 rmtfs -t "$pkgdir/usr/bin"
+  install -Dm644 "$srcdir/rmtfs.service" -t "$pkgdir/usr/lib/systemd/system"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/rmtfs"
+  install -Dm644 "$srcdir/LICENSE.phonewave" -t "$pkgdir/usr/share/licenses/$pkgname"
+}
+
+package_tqftpserv() {
+  pkgdesc='Qualcomm modem file server over QRTR'
+  depends=(glibc qrtr xz zstd util-linux)
+  cd "$srcdir/tqftpserv-$_tqftpserv"
+  install -Dm755 tqftpserv -t "$pkgdir/usr/bin"
+  install -Dm755 "$srcdir/tqftpserv-stock" -t "$pkgdir/usr/lib/tqftpserv"
+  install -Dm644 "$srcdir"/{tqftpserv,tqftpserv-stock}.service -t "$pkgdir/usr/lib/systemd/system"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/tqftpserv"
+  install -Dm644 "$srcdir/LICENSE.phonewave" -t "$pkgdir/usr/share/licenses/$pkgname"
+}

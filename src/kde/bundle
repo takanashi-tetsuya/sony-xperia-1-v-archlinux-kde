@@ -1,0 +1,24 @@
+install -m755 "$src/kde/prepare" "$src/kde/android-nav.py" "$x/"
+install -m644 "$src"/kde/{restore,edges}.js "$x/"
+install -Dm644 "$src/kde/graphics.service" "$u/xperia-graphics.service"
+install -Dm644 "$src/kde/graphics.conf" "$u/droidloomd.service.d/55-xperia.conf"
+mkdir -p "$b/plasma-data/applications"
+sed -n '/^\[Desktop Entry\]/,/^Categories=Settings;/p' "$src/overlay" |
+  sed "s@^Exec=.*@Exec=/usr/bin/python3 -I -B /usr/lib/modules/$v/libexec/android-nav.py settings@" >"$b/plasma-data/applications/org.xperia.Android.desktop"
+if [[ $kind == test ]]; then
+  install -m644 "$src"/kde/hide.js "$x/"
+  sed -i '/^if sys.argv.*settings.*:$/i if sys.argv[1:]==["hide"]:\n    install("hide");sys.exit(0)' "$x/android-nav.py"
+fi
+if [[ $kind == test ]]; then
+    aarch64-linux-gnu-gcc --sysroot="$T/sysroot" -Wl,-rpath-link,"$T/sysroot/usr/lib" -O2 -Wall -Werror "$src/testing/view.c" -o "$x/pdx-view" -lsystemd -lpng
+    install -m755 "$src"/testing/{view,touch.py} "$x/"
+    sed -i '/^  panel)/i\  mobile-ui) cd "$here";exec timeout 130 ./view mobile-ui ;;\n  view|touch-*) cd "$here";exec timeout 16 ./view "$SSH_ORIGINAL_COMMAND" ;;' "$x/rotation-usb"
+    install -Dm644 /dev/stdin "$b/plasma-data/applications/pdx-view.desktop" <<EOF2
+[Desktop Entry]
+Type=Application
+Name=Xperia display test
+Exec=/usr/lib/modules/$v/libexec/pdx-view
+NoDisplay=true
+X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2
+EOF2
+fi

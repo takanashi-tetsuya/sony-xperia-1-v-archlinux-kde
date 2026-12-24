@@ -1,0 +1,4 @@
+#!/bin/bash
+# Historical build/payload is a locked input, never a staging directory.
+set -euo pipefail
+exec bash "$(dirname "$0")/release/plan" --root

@@ -1,0 +1,10 @@
+FUNC hexagonrpc
+FUNC hexagonrpc_close
+FUNC hexagonrpc_fd_from_env
+FUNC hexagonrpc_open
+FUNC hexagonrpc_strerror
+FUNC vhexagonrpc
+OBJECT remotectl_close_args
+OBJECT remotectl_close_def
+OBJECT remotectl_open_args
+OBJECT remotectl_open_def

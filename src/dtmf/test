@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+g++ -std=c++20 -fPIC test.cpp -o "$work/test" $(pkg-config --cflags --libs Qt6Core Qt6DBus)
+"$work/test" >"$work/output" 2>&1
+[[ $(grep -cx 'XperiaKeypad accepted' "$work/output") == 1 ]]
+if grep -q PRIVATE_TEST "$work/output";then exit 1;fi
+echo 'DTMF status handling and redaction passed'

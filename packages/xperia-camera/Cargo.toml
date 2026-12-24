@@ -1,0 +1,20 @@
+[package]
+name = "xperia-camera"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Xperia 1 V on-demand libcamera RAW capture and photo processing"
+license = "MIT"
+
+[dependencies]
+ash = { version = "0.38" }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+libc = "0.2"
+naga = { version = "30.0.1", default-features = false, features = ["wgsl-in", "spv-out"] }
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.9" }
+
+[profile.release]
+lto = "thin"
+strip = true
+codegen-units = 1

@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+source "${PDX_RUST_ROOT:-../..}/src/env"
+cross="$D/candidate/fingerprint/cross/usr"
+arch="$X/build/mm/root/usr"
+lc="$X/build/p4/usr"
+mkdir -p target/native
+# Link against Arch ARM's runtime version, not the newer host cross sysroot.
+ln -sfn "$arch/lib/libm.so.6" target/native/libm.so
+"$cross/bin/aarch64-linux-gnu-g++-15" -B/usr/aarch64-linux-gnu/lib/ -B/usr/aarch64-linux-gnu/bin/ -B/usr/lib/gcc-cross/aarch64-linux-gnu/15/ -isystem "$cross/aarch64-linux-gnu/include/c++/15" -isystem "$cross/aarch64-linux-gnu/include/c++/15/aarch64-linux-gnu" -isystem /usr/aarch64-linux-gnu/include -isystem "$lc/include/libcamera" -std=c++20 -Wall -Wextra -Werror -O2 -fPIC -c capture.cpp -o target/native/capture.o
+aarch64-linux-gnu-ar rcs target/native/libcapture.a target/native/capture.o
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+abi=$(sha256sum target/native/libcapture.a "$arch/lib/libm.so.6" "$lc/lib/libcamera.so" | cut -d' ' -f1 | sha256sum | cut -c1-16)
+cargo rustc --offline --locked --target aarch64-unknown-linux-gnu --release -- -C "metadata=$abi" -L "native=$PWD/target/native" -L "native=$lc/lib" -l static=capture -l dylib=camera -l dylib=camera-base -C "link-arg=$arch/lib/libstdc++.so" -C link-arg=-Wl,--allow-shlib-undefined
+
+elf=target/aarch64-unknown-linux-gnu/release/xperia-camera
+readelf -W --dyn-syms "$elf" >target/native/imports
+if grep -q '@GLIBC_2\.44' target/native/imports; then echo 'unexpected newer glibc' >&2; exit 1; fi

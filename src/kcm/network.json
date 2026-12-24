@@ -1,0 +1,5 @@
+{
+ "KPlugin":{"Name":"Cellular Network","Name[zh_TW]":"行動網路","Description":"Xperia mobile data via dmail","Icon":"smartphone","FormFactors":["handset","tablet"]},
+ "X-KDE-System-Settings-Parent-Category":"network","X-KDE-Weight":70,
+ "Categories":"Qt;KDE;X-KDE-settings-system;","X-KDE-Keywords":"mobile,data,network,5G,SIM"
+}

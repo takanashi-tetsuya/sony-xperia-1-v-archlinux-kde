@@ -1,0 +1,46 @@
+#!/bin/bash
+# Compile the read-only owner query, NFC-F transport and key observer.
+set -euo pipefail
+kernel=$(realpath -e "$1")
+out=$(realpath -m "$2")
+sources=$(realpath -e "$3")
+cd "$(dirname "$0")"
+here=$PWD
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+gcc -Wall -Wextra -Werror -DTEST shutter.c -o "$work/shutter-test"
+gcc -Wall -Wextra -Werror test_owner.c -o "$work/owner-test"
+"$work/shutter-test"
+"$work/owner-test"
+python3 -B -m unittest test_nfc
+cp pdx234_nci.c "$work/"
+echo 'obj-m := pdx234_nci.o' >"$work/Kbuild"
+make -s -C "$kernel" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- M="$work" modules
+module=$work/pdx234_nci.ko
+aarch64-linux-gnu-strip --strip-debug "$module"
+[[ $(modinfo -F name "$module") == pdx234_nci && -z $(modinfo -F alias "$module") ]]
+[[ $(modinfo -F depends "$module") == nci && -z $(modinfo -F firmware "$module") ]]
+[[ $(modinfo -F vermagic "$module") == "7.3.7-pdx234-p0 SMP preempt mod_unload aarch64"* ]]
+(cd "$sources"; sha256sum -c "$here/public.sha256")
+while read -r digest name; do
+    tar -C "$work" --no-same-owner -xf "$sources/$name"
+done <public.sha256
+q=("$work"/quic-teec-*/libqcomtee)
+cbor=("$work"/QCBOR-*)
+cc=(aarch64-linux-gnu-gcc -std=gnu11 -D_GNU_SOURCE -Os -ffunction-sections
+    -fdata-sections -fstack-protector-strong -D_FORTIFY_SOURCE=2)
+link=(-static -s -Wl,--gc-sections,-z,noexecstack)
+"${cc[@]}" -Wall -Wextra -Werror "${link[@]}" shutter.c -o "$work/shutter"
+cc+=(-DUSE_QCBOR -I"$q/include" -I"$q/src" -I"$cbor/inc")
+"${cc[@]}" -Wall -Wextra -Werror -c owner.c -o "$work/owner.o"
+"${cc[@]}" "${link[@]}" "$work/owner.o" \
+    "$q"/src/{qcomtee_object,objects/{credentials_obj,mem_obj}}.c \
+    "$cbor"/src/{UsefulBuf,ieee754,qcbor_encode,qcbor_decode,qcbor_err_to_str}.c \
+    -lm -o "$work/nfc-owner"
+mkdir -p "$out"
+for name in nfc-owner shutter; do
+    readelf -h "$work/$name" | grep 'Machine:.*AArch64'
+    if readelf -l "$work/$name" | grep -q INTERP; then exit 1; fi
+    install -m755 "$work/$name" "$out/"
+done
+install -m644 "$module" "$out/"

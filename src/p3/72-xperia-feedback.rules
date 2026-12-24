@@ -1,0 +1,2 @@
+# Match only the built-in Cirrus actuator on this model.
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="cs40l25-haptics", SUBSYSTEMS=="input", ENV{FEEDBACKD_TYPE}="vibra", TAG+="uaccess"

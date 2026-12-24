@@ -1,0 +1,5 @@
+[Unit]
+Description=Record the PMIC clock after systemd-timesyncd synchronizes
+
+[Path]
+PathExists=/run/systemd/timesync/synchronized

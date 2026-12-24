@@ -1,0 +1,21 @@
+[Unit]
+Description=Qualcomm OneKeyMint host proxy daemon
+ConditionPathExists=/dev/tee0
+Requires=qcom-keymint.socket
+# KeyMint's protected files and RPMB writes go through the secure storage
+# listener the phone's tail turns on (goodix- or qseecom-secure-storage):
+# start after whichever it is.
+After=qcom-keymint.socket goodix-secure-storage.service qseecom-secure-storage.service
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/lib/pdx234-keymint/qcom-keymintd
+StandardError=journal
+LimitCORE=0
+LimitMEMLOCK=1M
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+Restart=on-failure
+RestartSec=2s

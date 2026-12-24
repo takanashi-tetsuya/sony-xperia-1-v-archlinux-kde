@@ -1,0 +1,13 @@
+platform/qbootctl
+platform/qbootctl.LICENSE
+platform/qbootctl.build
+libexec/egis-fprintd
+libexec/egis-fs
+libexec/egis-storage
+libexec/egis-wall
+libexec/egis-qtee-worker
+libexec/helper
+libexec/kde-enroll-auth
+libexec/libfprint-2.so.2
+libexec/pdx234-gatekeeper-worker
+libexec/xperia-authorize

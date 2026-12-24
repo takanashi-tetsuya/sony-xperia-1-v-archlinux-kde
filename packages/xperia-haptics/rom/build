@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+src=$(realpath "$(dirname "$0")")
+out=$(realpath -m "$1")
+kernel=$(realpath "${2:-build/boot-kernel/obj}")
+mkdir -p "$out"
+cp "$src"/{cs40l25.c,basic.h,Makefile} "$out/"
+make -s -C "$kernel" M="$out" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LOCALVERSION=-pdx234-p0 W=1 modules
+aarch64-linux-gnu-strip --strip-debug "$out/cs40l25.ko"
+test -z "$(modinfo -F firmware "$out/cs40l25.ko")"
+test -z "$(modinfo -F depends "$out/cs40l25.ko")"
+aarch64-linux-gnu-nm -u "$out/cs40l25.ko" >"$out/imports"
+if grep -Eq 'firmware|cs_dsp|wmfw' "$out/imports"; then exit 1; fi

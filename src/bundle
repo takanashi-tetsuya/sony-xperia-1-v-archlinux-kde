@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+source "$(dirname "$0")/env"
+plan=$(realpath -e "${1:?provide a verified root plan}")
+[[ $(dirname "$plan") == "$X/build/packaging" && ${plan##*/} == plan.* ]]
+[[ ! -e $plan/arch.tar && -f $plan/payload/overlay.tar ]]
+python3 -IB "$X/src/release/verify-device.py" "$plan"
+cd "$plan/payload"
+sha256sum -- *.pkg.tar.* expected reuse overlay.tar >packages.sha256
+sha256sum packages.sha256 >../manifest.sha256
+tar --sort=name --mtime=@0 --owner=0 --group=0 -cf ../arch.tar.partial \
+    ./packages.sha256 ./expected ./reuse ./overlay.tar ./*.pkg.tar.*
+cd ..
+tar -xOf arch.tar.partial ./packages.sha256 | cmp - payload/packages.sha256
+printf '%s  payload.partial\n' "$(sha256sum arch.tar.partial | cut -d' ' -f1)" >arch.sha256
+mv arch.tar.partial arch.tar
+du -h arch.tar

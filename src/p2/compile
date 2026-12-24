@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+source "$(dirname "$0")/../env"
+cd "$X/build/mm"
+[[ $(git -C ../spacebar rev-parse HEAD) == fc530b248bbf0b30885e9533721d0b25d789609f ]]
+[[ -z $(git -C ../spacebar status --porcelain) ]]
+python3 -B "$X/src/telephony/fetch.py" --sms
+for f in ../payload/{qcoro,futuresql,curl}-*.xz pkgs/c-ares-*.xz;do tar xf "$f" -C root usr/include usr/lib; done
+mkdir -p sms
+python3 -B "$X/src/p2/compile.py"
+ninja -C sms -k 6 -j6

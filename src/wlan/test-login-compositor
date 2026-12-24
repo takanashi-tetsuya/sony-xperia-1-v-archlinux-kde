@@ -1,0 +1,28 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+root=$tmp/modules
+mkdir -p "$root"/{login-policy,libexec,plasma-data/kwin/effects/mobiletaskswitcher} "$tmp"/{config,bin}
+cp kscreenlockerrc "$root/login-policy/"
+touch "$root/plasma-data/kwin/effects/mobiletaskswitcher/metadata.json"
+sed 's|exec /usr/bin/kwin_wayland_wrapper --xwayland|echo "$XDG_DATA_DIRS"; kreadconfig6 --file kscreenlockerrc --group Daemon --key LockOnResume; kreadconfig6 --file kscreenlockerrc --group Daemon --key LockOnStart|' login-compositor > "$root/libexec/login-compositor"
+printf '[Daemon]\nLockOnStart=true\nLockOnResume=true\n' > "$tmp/config/kscreenlockerrc"
+printf '#!/bin/sh\necho xperia\n' >"$tmp/bin/id"
+printf '#!/bin/sh\necho "plasma-mobile 6.8.4-1"\n' >"$tmp/bin/pacman"
+cat > "$tmp/bin/loginctl" <<'STUB'
+#!/bin/bash
+if [[ $1 == show-seat ]];then echo 3;else
+printf 'User=1000\nService=%s\nType=wayland\nActive=%s\n' "$SERVICE" "$ACTIVE"
+fi
+STUB
+chmod +x "$tmp"/bin/*
+export PATH="$tmp/bin:$PATH" XDG_CONFIG_HOME="$tmp/config" XDG_CONFIG_DIRS=/etc/xdg XDG_DATA_DIRS=/usr/share
+for mode in 'plasmalogin yes false' 'plasmalogin-autologin yes true' 'login yes true' 'plasmalogin no true';do
+    read -r service active wanted <<<"$mode"
+    output=$(SERVICE="$service" ACTIVE="$active" bash "$root/libexec/login-compositor")
+    grep -Fxq "$root/plasma-data:/usr/share" <<<"$output"
+    [[ $(tail -2 <<<"$output") == "$(printf 'true\n%s' "$wanted")" ]]
+done
+grep -Fxq 'LockOnStart=true' "$tmp/config/kscreenlockerrc"
+echo 'Verified KConfig policy, password login, inactive seat, autologin and legacy session'

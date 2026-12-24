@@ -1,0 +1,46 @@
+#!/bin/bash
+# Read-only enumeration, or bounded RAM-only cam smoke tests, no filenames.
+set -eu
+ulimit -c 0
+export LC_ALL=C
+base=/usr/lib/modules/$(uname -r)
+echo "uptime $(cut -d' ' -f1 /proc/uptime)"
+systemctl show pdx234-cci braun --value -p ActiveState -p NRestarts
+pacman -Q libcamera libcamera-ipa libcamera-tools plasma-camera 2>/dev/null || true
+case $1 in
+ cam-graph)
+  for n in /sys/class/video4linux/*; do
+    name=$(cat "$n/name")
+    [[ "$name" =~ ^(imx|msm_csid0|msm_vfe0_rdi0|msm_vfe0_video0|.*csiphy|.*lens|.*vcm) ]] || continue
+    echo "${n##*/} $name"
+    if [[ $name == imx* ]];then
+      v4l2-ctl -d "/dev/${n##*/}" --list-ctrls |grep -Ei 'exposure|gain|focus|zoom|pixel_rate|orientation|rotation|blanking' || true
+    fi
+  done
+  id -nG xperia; id -nG braun || true
+  command -v cam; ls -l /dev/media* /dev/video0 /dev/v4l-subdev0; exit ;;
+esac
+[[ $(loginctl show-session "$(loginctl show-seat seat0 -p ActiveSession --value)" -p LockedHint --value) == no ]] || exit 3
+exec 9>/run/xperia-camera-test.lock
+flock -n 9 || exit 1
+if runuser -u xperia -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus busctl --user list |grep -E '^org.xperia.Camera ' >/dev/null;then echo 'camera in use';exit 2;fi
+if find /proc/[0-9]*/fd -maxdepth 1 -lname '/dev/video[0-9]*' -print -quit 2>/dev/null|grep -q .;then echo 'video busy';exit 2;fi
+if systemctl is-active --quiet braun; then
+  trap 'systemctl start braun' EXIT
+  systemctl stop braun
+fi
+cd /run
+run_cam(){
+  timeout -k 3 14 runuser -u xperia -- env LIBCAMERA_LOG_LEVELS='*:INFO,SimplePipeline:DEBUG' cam "$@"
+}
+case $1 in
+ cam-list) run_cam -l ;;
+ cam-controls) run_cam -c 1 --list-controls --list-properties --info ;;
+ cam-raw|cam-view)
+  role=raw; [[ $1 == cam-raw ]] || role=viewfinder
+  for i in 1 2 3 4;do
+     echo "Camera $i $role"
+     run_cam -c "$i" -s "role=$role" --capture=8 2>&1|grep -Ei 'error|failure|failed|[0-9] fps|Capture |Selected|Using camera|stream |configuration|processed|not found|invalid|timeout|no camera|unsupported' |tail -16
+     echo cam-result "${PIPESTATUS[0]}"
+  done ;;
+esac

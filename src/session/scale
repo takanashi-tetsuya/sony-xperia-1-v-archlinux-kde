@@ -1,0 +1,13 @@
+#!/bin/bash
+set -eu
+[[ ! -f $HOME/.config/pdx234-scaled ]] || exit 0
+for attempt in {1..30}; do
+    if timeout 4 kscreen-doctor -j 2>/dev/null | grep -q 'DSI-1' &&
+       timeout 6 kscreen-doctor output.DSI-1.scale.4; then
+        touch "$HOME/.config/pdx234-scaled"
+        exit 0
+    fi
+    sleep 1
+done
+echo 'Xperia DSI-1 scaling unavailable' >&2
+exit 1

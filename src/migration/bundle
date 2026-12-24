@@ -1,0 +1,22 @@
+#!/bin/bash
+set -euo pipefail
+export LC_ALL=C
+source "$(dirname "$0")/../env"
+dir=$X/src/migration
+boot=$(realpath -e "$1")
+dest=$boot/migration
+[[ ! -e $boot/platform/rpc && -f $boot/platform/check ]]
+plan=$(bash "$X/src/release/root-plan")
+python3 -IB "$X/src/release/verify-device.py" "$plan"
+bash "$X/src/platform/build-hardware" "$boot"
+read -r hw <"$X/build/packaging/last-hardware"
+mkdir "$dest"
+install -m644 "$dir"/{clone,manage,apply,display-summary,inputs.sha256} "$dest/"
+install -m644 "$dir/modem-upgrade" "$X/src/platform/msm.sha256" "$dest/"
+install -m644 "$hw" "$dest/"
+while read -r digest pkg; do
+    install -m644 "$plan/payload/$pkg" "$dest/"
+done < <(cat "$dir/inputs.sha256" "$dest/msm.sha256")
+cd "$dest"
+sha256sum -c inputs.sha256 msm.sha256
+sha256sum *.pkg.tar.* >packages.sha256

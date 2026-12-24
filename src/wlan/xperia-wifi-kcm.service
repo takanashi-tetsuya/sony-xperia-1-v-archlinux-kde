@@ -1,0 +1,10 @@
+[Unit]
+Description=Test Plasma Wi-Fi foreground scanning
+After=local-fs.target
+Before=pdx234-session.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/modules/%v/libexec/kcm-prepare
+TimeoutStartSec=8

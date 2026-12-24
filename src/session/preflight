@@ -1,0 +1,57 @@
+#!/bin/bash
+set -eu
+cd "/usr/lib/modules/$(uname -r)"
+# Like phonewave modem-setup, allow the PAS driver to bind asynchronously.
+# This Xperia also needs its RMTFS window. Never start without both.
+modem_ready() {
+    local proc name
+    [[ -c /dev/qcom_rmtfs_mem1 ]] || return 1
+    for proc in /sys/class/remoteproc/remoteproc*; do
+        [[ -r $proc/name && -r $proc/state ]] || continue
+        read -r name < "$proc/name" || continue
+        [[ $name == modem ]] && return 0
+    done
+    return 1
+}
+for attempt in {1..150}; do
+    modem_ready && break
+    sleep 0.2
+done
+if ! modem_ready; then
+    echo 'pdx234: modem remoteproc or RMTFS window unavailable after 30 s' >&2
+    exit 1
+fi
+echo "pdx234: modem transport ready at check $attempt"
+(cd firmware/qcom/sm8550/Sony/yodo; sha256sum --status -c ../../../../../sony-radio/firmware.sha256)
+export LC_ALL=C
+# Do not attach a data bearer during the P0 trial.
+profiles=$(nmcli -t -f TYPE,AUTOCONNECT con show)
+if grep -Eq '^(gsm|cdma):yes$' <<<"$profiles";then
+    echo 'Cellular autoconnect profile present, aborting' >&2
+    exit 1
+fi
+for proc in /sys/class/remoteproc/remoteproc*; do
+    [[ $(cat "$proc/name") == modem ]] || continue
+    for attempt in {1..50}; do
+        qrtr-lookup | awk '$1 == 14 {found=1} END{exit !found}' && break
+        sleep .2
+    done
+    qrtr-lookup | awk '$1 == 14 {found=1} END{exit !found}' || exit 1
+    case $(cat "$proc/state") in
+        offline) echo start > "$proc/state" ;;
+        running) ;;
+        *) exit 1 ;;
+    esac
+    for i in {1..40}; do
+        [[ -e /sys/class/net/rmnet_ipa0 ]] && break
+        sleep .25
+    done
+    if [[ -e /sys/class/net/rmnet_ipa0 ]];then udevadm settle --timeout=3 || true; fi
+    for i in {1..60};do
+        qrtr-lookup | awk '$1 == 11 && $4==0 {found=1} END{exit !found}' && break
+        sleep .2
+    done
+    timeout 18 ./sony-radio/xperia-uim || echo "UIM: provision helper status $?"
+    exit 0
+done
+exit 1

@@ -1,0 +1,23 @@
+#!/bin/bash
+# Cache only the three pinned upstream archives. Never overwrite a bad input.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+source packages/pdx234-linux-msm/PKGBUILD
+mkdir -p build/platform/sources
+cd build/platform/sources
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+for i in "${!pkgname[@]}"; do
+    name=${pkgname[i]}
+    file=${source[i]%%::*}
+    url=${source[i]#*::}
+    [[ $file =~ ^$name-([0-9a-f]{40})\.tar\.gz$ ]]
+    [[ $url == "https://codeload.github.com/linux-msm/$name/tar.gz/${BASH_REMATCH[1]}" ]]
+    if [[ ! -e $file && ! -L $file ]]; then
+        curl --proto '=https' -fLsS --max-time 60 "$url" -o "$tmp/$file"
+        echo "${sha256sums[i]}  $tmp/$file" |sha256sum --strict --quiet -c -
+        mv -n "$tmp/$file" "$file"
+    fi
+    [[ -f $file && ! -L $file ]]
+    echo "${sha256sums[i]}  $file" |sha256sum --strict -c -
+done

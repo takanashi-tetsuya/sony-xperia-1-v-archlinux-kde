@@ -1,0 +1,50 @@
+#!/bin/bash
+set -euo pipefail
+umask 022
+source "$(dirname "$0")/env"
+out=$(realpath -e "${1:?provide isolated payload directory}")
+[[ $out == "$X"/build/packaging/plan.*/payload && ! -e $out/overlay.tar ]]
+dest=$(mktemp -d)
+trap 'rm -rf "$dest"' EXIT
+cd "$dest"
+chmod 755 .
+mkdir -p etc/systemd/{system/multi-user.target.wants,user/graphical-session.target.wants,logind.conf.d} etc/pacman.d usr/local/{share/applications,lib/xperia}
+ln -s /usr/lib/systemd/user/droidloom.service etc/systemd/user/graphical-session.target.wants/droidloom.service
+for unit in tqftpserv rmtfs; do
+ ln -s "/usr/lib/systemd/system/$unit.service" etc/systemd/system/multi-user.target.wants/
+done
+ln -s /usr/lib/systemd/system/hexagonrpcd@.service etc/systemd/system/multi-user.target.wants/hexagonrpcd@adsp.service
+# The boot image supplies the Xperia storage unit and fprintd's Requires=.
+ln -s /run/systemd/system/goodix-secure-storage.service etc/systemd/system/multi-user.target.wants/
+printf '%s\n' '[Login]' 'HandlePowerKey=ignore' 'HandlePowerKeyLongPress=ignore' >etc/systemd/logind.conf.d/80-xperia.conf
+cat > etc/systemd/system/arch-keys.service <<'UNIT'
+[Unit]
+Description=Initialize Arch Linux ARM keys
+After=systemd-random-seed.service
+ConditionPathExists=!/etc/pacman.d/gnupg/.arch-pdx234
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/pacman-key --init
+ExecStart=/usr/bin/pacman-key --populate archlinuxarm
+ExecStart=/usr/bin/touch /etc/pacman.d/gnupg/.arch-pdx234
+TimeoutStartSec=180
+UNIT
+ln -s ../arch-keys.service etc/systemd/system/multi-user.target.wants/
+printf 'Server = https://mirrors.ustc.edu.cn/archlinuxarm/$arch/$repo\nServer = https://mirrors.tuna.tsinghua.edu.cn/archlinuxarm/$arch/$repo\n' >etc/pacman.d/mirrorlist
+bash "$X/src/platform/build-viewfinder" "$dest"
+cat > usr/local/share/applications/org.xperia.Android.desktop <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Android Settings
+Name[zh_TW]=Android 設定
+Exec=/usr/bin/droidloomctl launch com.android.settings
+Icon=preferences-system
+Categories=Settings;
+DESKTOP
+ucm=usr/share/alsa/ucm2
+mkdir -p "$ucm/Qualcomm/sm8550" "$ucm/conf.d/sm8550"
+src=/usr/lib/modules/7.3.7-pdx234-p0/pdx234-ucm
+ln -s "$src" "$ucm/Qualcomm/sm8550/Xperia-PDX234"
+ln -s "$src/Xperia-PDX234.conf" "$ucm/conf.d/sm8550/Xperia-PDX234.conf"
+chmod -R go-w etc usr
+tar --owner=0 --group=0 --mtime=@0 --sort=name -cpf "$out/overlay.tar" .

@@ -1,0 +1,168 @@
+{
+  "feedbackd": {
+    "repo": "extra",
+    "DEPENDS": [
+      "dconf",
+      "libgcc",
+      "glib2",
+      "glibc",
+      "gsettings-desktop-schemas",
+      "gsound",
+      "json-glib",
+      "libgmobile",
+      "libgudev"
+    ],
+    "FILENAME": [
+      "feedbackd-0.8.9-2-aarch64.pkg.tar.xz"
+    ],
+    "NAME": [
+      "feedbackd"
+    ],
+    "BASE": [
+      "feedbackd"
+    ],
+    "VERSION": [
+      "0.8.9-2"
+    ],
+    "DESC": [
+      "A daemon to provide haptic feedback on events"
+    ],
+    "CSIZE": [
+      "1209428"
+    ],
+    "ISIZE": [
+      "2993924"
+    ],
+    "MD5SUM": [
+      "e08e4c611387d717e398b11cabaf9b12"
+    ],
+    "SHA256SUM": [
+      "3f2d12978eb539031d1ac1555ecb13065ccadeafd1e180d18567262eb5e439ae"
+    ],
+    "PGPSIG": [
+      "iQIzBAABCgAdFiEEaLNTfzmjE7PldNBndxk/FSvb5qYFAmmkzLgACgkQdxk/FSvb5qadrRAAgt3TpWE9Ak5gUaShOt25oFRNWoj80z4oatvP+DZNBC+dHhG4dK/AJXsGI35av5VtPocaT49RmvF5F3Q6N9Z97kqHUDSoFYim/wxsyjBXiRxIWXuAtcoY96xJ7l194q0aTau0Bci6+J+b3+tzFTXFttgX+4eoDhMJCSUWN4WgYyw+JyoQK8zPvv0VUsmZT6Q9360dhh/V23YeKlKXxHjYCdgMxSzAkFXQ1g00hTU/TI9XFhjGc32L4JeTf5VMknWxFsVwagUMBGezH1u82iIBpitVesbav8pMcPjP0bxf0S9k0mE+p3gM9iatSJQDU/1x9oCHM43NVO+Fj8dwqAEp7p5A91A7Me2dFoYRk44Sm8Ua2KN3i6MIOaltbxClIVQDfXdCcpOudqq9M8k+drKILddo3ug2SGpL0Fw6PRQpbIoYY1AoqytG3rVOQXmkwfmq/MS7WFXRlxTlfWfAujeFmk7Oo3PviZcgtDaLdyLlCfoILuUIpZxM3lsEMO8ldMGDS9Rf4A7ohfMSZVHly9OpqpibT3ItWNgVmyuB+4GjrB8abeFx8H2HQk7xLLY2ejhcoMN/zPLc8+HUrYCzjUc1vxzR0aC0KxeEV352d5Neld4y82wMHyayL1zupZFWgCOuPgUzpk8GHNQLTYGRH30PYjNDSHPOrvxzKmFd6l2NWJw="
+    ],
+    "URL": [
+      "https://gitlab.freedesktop.org/agx/feedbackd"
+    ],
+    "LICENSE": [
+      "GPL-3.0-or-later"
+    ],
+    "ARCH": [
+      "aarch64"
+    ],
+    "BUILDDATE": [
+      "1772407925"
+    ],
+    "PACKAGER": [
+      "Arch Linux ARM Build System <builder+n0@archlinuxarm.org>"
+    ]
+  },
+  "libgmobile": {
+    "repo": "extra",
+    "DEPENDS": [
+      "libgcc",
+      "glib2",
+      "glibc",
+      "json-glib"
+    ],
+    "FILENAME": [
+      "libgmobile-0.7.5-1-aarch64.pkg.tar.xz"
+    ],
+    "NAME": [
+      "libgmobile"
+    ],
+    "BASE": [
+      "libgmobile"
+    ],
+    "VERSION": [
+      "0.7.5-1"
+    ],
+    "DESC": [
+      "Functions useful in mobile related, glib based projects"
+    ],
+    "CSIZE": [
+      "1116592"
+    ],
+    "ISIZE": [
+      "1872498"
+    ],
+    "MD5SUM": [
+      "fd183087a620f24b02523f183042ca5e"
+    ],
+    "SHA256SUM": [
+      "8b0713ba10e81aa30d11573a9dbaad9c96054491b8215054ffc66c541d497104"
+    ],
+    "PGPSIG": [
+      "iQIzBAABCgAdFiEEaLNTfzmjE7PldNBndxk/FSvb5qYFAmryN7kACgkQdxk/FSvb5qat8A/+KyG5qA+Al57bYCoppK9/GHqniplq1NfA1zOaH/DleP/TElhCkBRYpGM8T21h6bB9l22O7kITxkU2PPFoeeDV7iu+Y/MvU3IKW2q/N4xhW2M8BIOmokEpanihZRcF2K1hsaOHRj4SushTrPvHsvaoqUnOwpYMZ6P139HYnrbd9zAy/UOcRjfj69KQ69/D+MiFSzomZ/eaDZ/2oUsQQdZR+hW7PLgDe6+EUluuM5mB3d/9p2WRgnJV2461XbpE5/XGC5T3Nqj/FhlYTx3oBuIMU8iQ10ne75ApPLkhDRFAMRP+4//dqBlmTw8dVOaiSKAfwE6YYrSCGnfOdzg1U0NgR+pTuCl/zApvS4AaEbHdL3eMxbyV+lyT2guETg2aftw/sLzIqDMXdAql1HplC1v3XvUWnzQrtwWQbDVKqUhJLGNqFjXxvtsKq+Dq4EUyjAfIWXegZvv65KuqOT/q9hfxeAPAs5BdG4aJUkzOZmtg+xazN4GtsSf96OKnrWezBR5fiFVaSeHvj/Occ8ul3ync/gW+1ig5tFEkO0cmo7FbgXgzpAebquv4Plbc6cw3JDK4PyuFnIyXvnUVDj1RGZk8eWmrCMtJnn7HT7AkTldjq872ij+yPTzVdKuSLGxtTRjCanLEtQcVA8Z9tuo/j+DMSo8JSdT8pm1LQ378cROqQag="
+    ],
+    "URL": [
+      "https://gitlab.gnome.org/World/Phosh/gmobile"
+    ],
+    "LICENSE": [
+      "LGPL-2.1-or-later AND GPL-3.0-or-later"
+    ],
+    "ARCH": [
+      "aarch64"
+    ],
+    "BUILDDATE": [
+      "1794258819"
+    ],
+    "PACKAGER": [
+      "Arch Linux ARM Build System <builder+n0@archlinuxarm.org>"
+    ]
+  },
+  "gsound": {
+    "repo": "extra",
+    "DEPENDS": [
+      "glib2",
+      "glibc",
+      "libcanberra"
+    ],
+    "FILENAME": [
+      "gsound-1.0.3-4-aarch64.pkg.tar.xz"
+    ],
+    "NAME": [
+      "gsound"
+    ],
+    "BASE": [
+      "gsound"
+    ],
+    "VERSION": [
+      "1.0.3-4"
+    ],
+    "DESC": [
+      "Small library for playing system sounds"
+    ],
+    "CSIZE": [
+      "39544"
+    ],
+    "ISIZE": [
+      "373098"
+    ],
+    "MD5SUM": [
+      "cf6d57a7733da3d8ff90e8f9e298c85a"
+    ],
+    "SHA256SUM": [
+      "045ee8806cc3f9217f86a52fbf01e7b4f4e1f6307a7e010894d5e8d334920724"
+    ],
+    "PGPSIG": [
+      "iQIzBAABCgAdFiEEaLNTfzmjE7PldNBndxk/FSvb5qYFAmm9Os4ACgkQdxk/FSvb5qZkNw//eNYzkYh+SGq7EcJK8YCOUBlnRj+/tuOaDssmfZUjHzSP0sEx9qcTNMsV5G9iW3iayax5Ui9l7DXgTf33sJuwq2PnM458EFh7gJb7+Hc1LZMhVdaBTNwtlfaBOW24MzVE08NVcGIKhNv+0kCyoEe/M7hmCYWSYJ6ft1/AwV4gHjZzXKVBhGVVjvM5dS0P1BjjRo490YBi7G02zRovW11FCfpgnGVtU+cvOuzRTC/iOyBIhJZD78fYzkovX63MDtQrEDfPO49eYx0vdLvbMGwC1+3HIrL9DqHuLHy9m6OHRLHh+1TQ+yzklsdjBZvhPNEGuaF+IvCFWtgbQmqFCxbLF4KDaSyOZF/m/IuOY4jen2aEyWul4VQxbG62bAwQq3NdEr0ReWZV6Pw7Kfa+STNMZIhdQAFCD0iOVckKwR79V4oY0sxgvkdVAwV6Pd8XcBGc/mbkHs/lmYjaDci9+vw4vWfQardoLNsD5bbZcPkhiQeh1py3F+fkxH/ZPrkongPl1MIWbPB0gq+o/AD+tnLbrZ4uzYVNd6oer1j7YkF2MbSm4Z2y+x2wXf9W2wNJ9k/9Se7EPB8UZYNsePoemTkPHB+NeypUdCqwrU8Il+uHwM6NrbRY6uoFWZ/7o7UXRBptCJ7tsYGbkIVDu7Cnb0if7coWh60IMwSF3L85llq89CA="
+    ],
+    "URL": [
+      "https://wiki.gnome.org/Projects/GSound"
+    ],
+    "LICENSE": [
+      "LGPL-2.1-or-later"
+    ],
+    "ARCH": [
+      "aarch64"
+    ],
+    "BUILDDATE": [
+      "1774009008"
+    ],
+    "PACKAGER": [
+      "Arch Linux ARM Build System <builder+seattle@archlinuxarm.org>"
+    ]
+  }
+}

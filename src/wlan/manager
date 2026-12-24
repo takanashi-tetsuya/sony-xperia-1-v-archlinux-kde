@@ -1,0 +1,19 @@
+#!/bin/bash
+# Offline repair of an existing Plasma root. Do not upgrade packages or change PAM.
+set -euo pipefail
+export LC_ALL=C
+name=kwalletmanager-26.12.0-1-aarch64.pkg.tar.xz
+cd "$(dirname "$0")"
+if pacman -Q kwalletmanager >/dev/null 2>&1; then
+    echo 'KWalletManager already installed'
+    exit 0
+fi
+[[ $(pacman -Q kwallet) == 'kwallet 6.33.0-1' ]]
+[[ $(pacman -Q plasma-nm) == 'plasma-nm 6.8.4-1' ]]
+sha256sum --quiet -c wallet.sha256
+[[ -f $name.sig && -s $name.sig ]]
+[[ $(pacman -Up --print-format '%n %v' "./$name") == 'kwalletmanager 26.12.0-1' ]]
+pacman -U --needed --noconfirm "./$name" >/dev/null
+[[ $(pacman -Q kwalletmanager) == 'kwalletmanager 26.12.0-1' ]]
+[[ -x /usr/bin/kwalletmanager5 && -f /usr/share/applications/org.kde.kwalletmanager.desktop ]]
+echo 'KWalletManager installed by pacman'

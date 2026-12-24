@@ -1,0 +1,22 @@
+--- a/q6apm-voice-backend.c
++++ b/q6apm-voice-backend.c
+@@ -5,6 +5,7 @@
+ #include <linux/fs.h>
+ #include <linux/module.h>
+ #include <sound/pcm_params.h>
++#include <dt-bindings/sound/qcom,q6dsp-lpass-ports.h>
+ #include "q6apm-voice-backend.h"
+ 
+ static const struct file_operations q6apm_voice_file_ops = {
+@@ -114,7 +115,10 @@
+ 		     SNDRV_PCM_ACCESS_RW_INTERLEAVED);
+ 	snd_mask_none(hw_param_mask(params, SNDRV_PCM_HW_PARAM_FORMAT));
+ 	snd_mask_set_format(hw_param_mask(params, SNDRV_PCM_HW_PARAM_FORMAT),
+-			    graph ? SNDRV_PCM_FORMAT_S16_LE : board->rx_format);
++			    !graph ? board->rx_format :
++			    (board->tx_port == VA_CODEC_DMA_TX_0 &&
++			     board->tx_decimators == 3) ?
++			    SNDRV_PCM_FORMAT_S24_LE : SNDRV_PCM_FORMAT_S16_LE);
+ 	snd_mask_none(hw_param_mask(params, SNDRV_PCM_HW_PARAM_SUBFORMAT));
+ 	snd_mask_set(hw_param_mask(params, SNDRV_PCM_HW_PARAM_SUBFORMAT), SNDRV_PCM_SUBFORMAT_STD);
+ 	q6apm_voice_interval(params, SNDRV_PCM_HW_PARAM_RATE, graph ? 48000 : board->rx_rate);

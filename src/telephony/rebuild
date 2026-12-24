@@ -1,0 +1,18 @@
+#!/bin/bash
+# Reproduce the local payload with the matching system package cache.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+mkdir -p "$X/build/mm/pkgs"
+[[ $(git -C "$X/build/plasma-dialer" rev-parse HEAD) == 71fedd37cc7e9d017a2e6dc371c73ffe59764c03 ]]
+[[ -z $(git -C "$X/build/plasma-dialer" status --porcelain) ]]
+(
+  cd "$X/build/mm"
+  if [[ ! -e keyrings ]];then ln -s ../keyrings keyrings;fi
+  python3 -IB "$X/src/telephony/fetch.py"
+)
+bash telephony/sysroot
+bash telephony/build-uim
+bash "$X/packages/xperia-ims/build"
+bash telephony/compile
+/usr/bin/python3 -IB telephony/test-route.py

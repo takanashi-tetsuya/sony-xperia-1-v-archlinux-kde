@@ -1,0 +1,46 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+timeout() {
+    if [[ "$*" == '4 qmicli -d qrtr://0 --uim-get-card-status' ]]; then
+        echo "Primary GW: slot '1', application '1'"
+        return 0
+    fi
+    [[ "$*" == '3 mmcli -m any -K' ]] || return 2
+    printf x >> "$count"
+    local n
+    n=$(wc -c < "$count")
+    if (( n <= failures || n == gap )); then return 1; fi
+    echo "modem.generic.state                       : $state"
+    echo "modem.generic.state-failed-reason         : $reason"
+    return "$code"
+}
+sleep() { :; }
+export -f timeout sleep
+count=$(mktemp)
+trap 'rm -f "$count"' EXIT
+export count state reason failures gap code
+check() {
+    : > "$count"
+    state=$1
+    reason=$2
+    failures=$3
+    gap=$4
+    code=$5
+    rc=0
+    bash sim-ready --if-equipped > /dev/null || rc=$?
+    [[ $rc == "$6" && $(wc -c < "$count") == "$7" ]]
+}
+check failed sim-missing 0 0 0 1 3
+check failed sim-missing 20 0 0 1 23
+check failed sim-missing 0 3 0 1 6
+check failed sim-missing 0 0 1 0 32
+check failed sim-error 0 0 0 0 1
+check failed unknown 0 0 0 0 1
+check initializing sim-missing 0 0 0 0 32
+check registered sim-missing 0 0 0 0 1
+check locked unknown 0 0 0 0 1
+check connected unknown 0 0 0 0 1
+check unknown unknown 32 0 0 0 32
+bash sim-ready | grep -Fx 'Primary SIM1 ready'
+echo 'SIM condition cases passed'

@@ -1,0 +1,46 @@
+#!/bin/bash
+# Isolated build against signed packages from the Arch ARM root snapshot.
+set -euo pipefail
+source "$(dirname "$0")/../env"
+cd "$X"
+base=$X/build/packaging
+out=$(mktemp -d "$base/msm.XXXXXXXX")
+mkdir "$out"/{root,recipe,check}
+package_name=pdx234-linux-msm
+component=msm
+split_names=(qrtr rmtfs tqftpserv)
+cp packages/"$package_name"/* "$out/recipe/"
+for name in "${split_names[@]}"; do
+    archives=(build/platform/sources/"$name"-*.tar.gz)
+    [[ ${#archives[@]} == 1 && -f ${archives[0]} ]]
+    cp "${archives[0]}" "$out/recipe/"
+done
+for name in glibc linux-api-headers systemd-libs xz zstd; do
+    read -r _ version file digest < <(awk -v name="$name" '$1==name' build/packages.tsv)
+    pkg=build/pkgs/$file
+    echo "$digest  $pkg" | sha256sum --quiet -c -
+    gpgv --keyring "$X/build/keyrings/archlinuxarm.bin" "$pkg.sig" "$pkg"
+    tar -xf "$pkg" -C "$out/root" usr
+done
+export CC=aarch64-linux-gnu-gcc PDX234_SYSROOT=$out/root LC_ALL=C
+source "$X/src/platform/makepkg-arm64"
+for name in "${split_names[@]}"; do
+    archive=("$out/recipe/$name"-*-aarch64.pkg.tar.gz)
+    [[ ${#archive[@]} == 1 ]]
+    tar -xf "${archive[0]}" -C "$out/check" usr
+done
+cd "$out/check"
+for elf in usr/bin/* usr/lib/libqrtr.so.1.2; do
+    readelf -h "$elf" | grep 'Machine:.*AArch64'
+    if readelf -d "$elf" | grep -E 'RPATH|RUNPATH'; then exit 1; fi
+done
+readelf -d usr/lib/libqrtr.so.1.2 | grep -F '(SONAME)' | grep -F '[libqrtr.so.1]'
+readelf -W --dyn-syms usr/lib/libqrtr.so.1.2 "$out/root/usr/lib/"{libc.so.6,ld-linux-aarch64.so.1,libudev.so.1,liblzma.so.5,libzstd.so.1} |
+    awk '($5=="GLOBAL" || $5=="WEAK") && $7!="UND" {sub(/@@/,"@",$8); print $8}' |
+    sort -u >"$out/available"
+readelf -W --dyn-syms usr/bin/* usr/lib/libqrtr.so.1.2 |
+    awk '$5=="GLOBAL" && $7=="UND" {print $8}' | sort -u >"$out/required"
+comm -23 "$out/required" "$out/available" >"$out/unresolved"
+[[ ! -s $out/unresolved ]] || { cat "$out/unresolved"; exit 1; }
+sha256sum "$out"/recipe/*.pkg.tar.gz
+printf '%s\n' "$out/recipe" >"$base/last-msm"

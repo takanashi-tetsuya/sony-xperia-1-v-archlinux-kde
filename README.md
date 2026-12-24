@@ -1,0 +1,39 @@
+# Sony Xperia 1 V for Arch Linux with KDE
+
+An independent, experimental **Arch Linux ARM** port running **KDE Plasma Mobile** on the Sony Xperia 1 V (XQ-DQ72, `pdx234`, Snapdragon 8 Gen 2 / SM8550). The reference phone uses the Taiwanese 67.2.A.3.178 firmware base and a 7.3.7-pdx234-p0 kernel.
+
+**Developer source preview · 2026-12-24** · [Hardware status](STATUS.md) · [Build and test](docs/BUILD.md) · [Local firmware](firmware/README.md) · [Provenance](NOTICE.md)
+
+這是 Xperia 1 V 的實驗性移植，收錄核心和設備樹補丁、KDE 整合、硬體服務與測試。可獨立編譯設備樹並離線測試部分元件。完整系統仍需專用韌體、音訊調校、相機模式和本機建置環境。**此版本沒有可刷映像或安裝器。** 請先閱讀[實測狀態](STATUS.md)和[本機韌體說明](firmware/README.md)。
+
+## What works on the reference phone
+
+| Area | Evidence from development builds |
+| --- | --- |
+| Desktop | Plasma Login, KWallet, gestures, rotation, touch and a 1644 × 3840 panel tested at 120 Hz. One earlier build showed full-screen corruption. |
+| Calls | Plasma Dialer with ModemManager and a separate IMS helper. SIM1 outbound and incoming VoLTE calls passed with two-way earpiece audio. Speakerphone still needs work. |
+| Messaging and data | Spacebar SMS send/receive and local mobile data tested. SMS delivery was delayed in some runs. |
+| Device services | Fingerprint unlock, short haptic pulses, ZRAM, RTC handling and slot confirmation tested across different builds. |
+| Power and wireless | Wi-Fi can connect and roam between saved networks. Long suspend, occasional black screens and reconnect failures remain open. |
+| Audio | Stereo output and voltage/current monitoring tested under factory protection. The [speaker model](packages/xperia-audio/feedback/README.md) runs offline. |
+
+These results come from multiple lab images. No certification for emergency calls or daily-driver reliability. The repository does not contain a complete system image. Do not flash a DTB as a boot image.
+
+## Start here
+
+```sh
+git clone https://github.com/takanashi-tetsuya/sony-xperia-1-v-archlinux-kde.git
+cd sony-xperia-1-v-archlinux-kde
+./tools/check-host
+```
+
+The default checks use Python 3.11+ and a host C compiler. They need no phone, firmware, root access or external network. See [Build and test](docs/BUILD.md) for Rust, synthetic USB video tests and the ARM64 device tree.
+
+## Source map
+
+* [Kernel and device tree](patches/) and [boot overlays](src/boot/). The separate mainline DTS patch targets a different kernel.
+* [Arch packaging](packages/), [platform helpers](src/platform/), [Plasma session](src/session/), [Wi-Fi integration](src/wlan/) and [Plasma NM packaging](packages/plasma-nm/).
+* [QMS launcher](qcom-qms-compat/), [IMS](packages/xperia-ims/), [telephony](src/telephony/), [voice routing](src/voice/) and [audio](packages/xperia-audio/).
+* [Fingerprint](packages/xperia-fingerprint/), [haptics](packages/xperia-haptics/rom/), [NFC and shutter](packages/pdx234-peripherals/), [camera](packages/xperia-camera/) and [USB viewfinder](packages/xperia-sony-usb/).
+
+Please report the model, firmware base, kernel revision, steps and observed behavior. Remove phone numbers, network identifiers, credentials, keys, biometric data and raw vendor files before sharing logs. This is a community project with no manufacturer or distribution endorsement.

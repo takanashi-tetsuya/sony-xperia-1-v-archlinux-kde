@@ -1,0 +1,15 @@
+[Unit]
+Description=Configure missing WCN7850 controller address on %i
+ConditionPathExists=/sys/class/bluetooth/%i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB /usr/lib/modules/%v/platform/radio.py bluetooth %i
+TimeoutStartSec=18
+DynamicUser=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_BLUETOOTH AF_UNIX
+ProtectHome=yes
+NoNewPrivileges=yes
+LimitCORE=0

@@ -1,0 +1,20 @@
+# Local-only calibration and matching voice DAI.
+python3 -IB "$src/voice/validate.py" "$X/build/voice/xperia-va-mono.bin"
+install -m644 "$X/build/voice/xperia-va-mono.bin" "$b/firmware/qcom/sm8550/Xperia-PDX234-voice.bin"
+install -m644 "$src/voice/VoiceCall.conf" "$b/pdx234-ucm/"
+cat >> "$b/pdx234-ucm/Xperia-PDX234.conf" <<'UCM'
+
+If.CallReady {
+    Condition {
+        Type Path
+        Mode read
+        Path "/run/pdx234-speaker-ready"
+    }
+    True.SectionUseCase."Voice Call" {
+        File "/Qualcomm/sm8550/Xperia-PDX234/VoiceCall.conf"
+        Comment "Xperia modem call"
+    }
+}
+UCM
+install -m644 "$src/voice/route.py" "$x/mobile/"
+install -m644 "$src/voice/agent.py" "$x/mobile/"

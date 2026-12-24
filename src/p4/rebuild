@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+[[ $# == 1 && $1 =~ ^[0-9]+$ ]]
+bash -n p4/bundle
+bash -n p4/probe
+/usr/bin/python3 -IB p4/test-switch.py
+cam=$X/packages/xperia-camera
+if [[ ! -e "$X/build/p4/usr/include/libcamera/libcamera/libcamera.h" ]]; then
+    mkdir -p "$X/build/p4"
+    tar -C "$X/build/p4" -xf "$X/build/payload/libcamera-0.7.2-4-aarch64.pkg.tar.xz" usr/
+fi
+bash p3/rebuild "$1"
+bash p4/verify "$1"

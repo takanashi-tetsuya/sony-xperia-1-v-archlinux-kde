@@ -1,0 +1,110 @@
+#!/usr/bin/bash
+# Inside the cold copy only. No access to the original root or shared home.
+set -Eeuo pipefail
+export PATH=/usr/bin LC_ALL=C
+umask 022
+stage=entry
+trap 'echo "migration-error $stage $LINENO" >&3' ERR
+[[ $(< /etc/pdx234-copy-v1) == cold-v1 && ! -e /etc/pdx234-pacman-v1 ]]
+[[ $(findmnt -nro FSROOT /) == /arch-pdx234-pacman ]]
+[[ ! -e /var/lib/pacman/db.lck && ! -d /run/systemd/system ]]
+cd /run/upgrade
+sha256sum --quiet -c packages.sha256
+mapfile -t archives < <(awk '{print "./"$2}' packages.sha256)
+[[ ${#archives[@]} == 12 ]]
+legacy=(dmail braun hapticd steinerd alsa-ucm-phonewave slot-success rtc-offset ufs-boot-lpm
+        zram-swap radio-addr rfsd hexagonrpcd fastrpc-audio fingerprint-phonewave libfprint-phonewave qcom-keymint)
+required=(device-sony-pdx234 pdx234-hardware pdx234-upgrade-guard pdx234-hexagonrpc
+          pdx234-keymint libgusb libfprint fprintd zram-generator qrtr rmtfs tqftpserv)
+stage=preflight
+backup=/var/lib/pdx234-migration-v1
+install -d -m700 "$backup"
+pacman -Q > /run/before
+[[ $(pacman -Q fprintd) == 'fprintd 1.94.5-2' && $(pacman -Q libgusb) == 'libgusb 0.4.9-2' ]]
+pacman -Q plasma-login-manager kwallet-pam modemmanager droidloom-base
+# All inputs are fixed by the read-only, host-verified manifest.
+cat >/run/local.conf <<'CFG'
+[options]
+Architecture = aarch64
+SigLevel = Required DatabaseOptional
+LocalFileSigLevel = Optional
+CFG
+pm=(pacman --config /run/local.conf --noconfirm)
+remove=()
+for name in "${legacy[@]}"; do
+    if pacman -Qq "$name" >/dev/null 2>&1;then remove+=("$name");fi
+done
+# Only the transient removal on the unbootable copy needs the two provides.
+# Final installation and dependency verification have no assumed providers.
+stage=remove
+if (( ${#remove[@]} ));then
+    rmargs=(-R --assume-installed libfprint=1.94.100 --assume-installed libfprint-2.so=2-64)
+    got=$("${pm[@]}" "${rmargs[@]}" --print --print-format '%n' "${remove[@]}" |sort)
+    [[ $got == "$(printf '%s\n' "${remove[@]}"|sort)" ]]
+    "${pm[@]}" "${rmargs[@]}" "${remove[@]}"
+fi
+stage=overlay
+# The original install placed unowned defaults here. Preserve them off-path.
+for path in usr/lib/systemd/network/10-phone-usb.{link,network} \
+    usr/lib/NetworkManager/conf.d/70-phone-{usb,dns}.conf \
+    usr/lib/udev/rules.d/{70-xperia,85-phone-radio-addr}.rules \
+    usr/lib/udev/hwdb.d/61-pdx234-battery.hwdb usr/lib/tmpfiles.d/phonewave-msm.conf \
+    usr/lib/systemd/sleep.conf.d/70-phone-sleep.conf; do
+    [[ ! -L /$path ]]
+    if [[ -f /$path ]] && ! pacman -Qo "/$path" >/dev/null 2>&1;then
+        [[ ! -e $backup/$path ]]
+        install -d -m700 "$backup/${path%/*}"
+        mv -T "/$path" "$backup/$path"
+    fi
+done
+stage=install
+names=$("${pm[@]}" -Up --print-format '%n' "${archives[@]}" |sort)
+[[ $names == "$(printf '%s\n' "${required[@]}"|sort)" ]]
+"${pm[@]}" -U "${archives[@]}"
+stage=services
+systemd-sysusers pdx234-gatekeeper.conf
+getent group gatekeeper >/dev/null
+systemd-hwdb update
+units=/etc/systemd/system
+wants=$units/multi-user.target.wants
+for unit in dmail hapticd steinerd radio-addr-bluetooth; do
+    link=$wants/$unit.service
+    if [[ -L $link && $(readlink "$link") == /usr/lib/systemd/system/$unit.service ]];then
+        unlink "$link"
+    fi
+done
+storage=goodix-secure-storage.service
+for link in "$units/fprintd.service.requires/$storage" "$wants/$storage";do
+    if [[ -L $link && $(readlink "$link") == /usr/lib/systemd/system/$storage ]];then
+        unlink "$link"
+    fi
+done
+[[ -L $wants/$storage ]] || ln -s "/run/systemd/system/$storage" "$wants/"
+[[ $(readlink "$wants/$storage") == "/run/systemd/system/$storage" ]]
+[[ -L $wants/hexagonrpcd@adsp.service ]] || ln -s /usr/lib/systemd/system/hexagonrpcd@.service "$wants/hexagonrpcd@adsp.service"
+stage=verify
+pacman -Qk "${required[@]}"
+pacman -Dk
+pacman -Q > /run/after
+/usr/bin/pdx234-upgrade-check --installed /run/after --pending /dev/null
+python3 -IB - "${legacy[@]}" -- "${required[@]}" <<'PY'
+from pathlib import Path
+import sys
+def inventory(name):
+    return dict(line.split() for line in Path('/run/'+name).read_text().splitlines())
+before,after = inventory('before'),inventory('after')
+split = sys.argv.index('--')
+old,new = set(sys.argv[1:split]),set(sys.argv[split+1:])
+upgrades = {'qrtr', 'rmtfs', 'tqftpserv'}
+for name in upgrades:
+    if before.get(name) != '2026.10.27-4' or after.get(name) != '2026.10.27-5':
+        raise RuntimeError('unexpected modem version')
+if after.keys() != (before.keys() - old) | new or any(before[k] != after[k] for k in before.keys()-old-upgrades):
+    raise RuntimeError('unexpected transaction')
+PY
+(cd /usr/lib/pdx234-hardware; sha256sum --quiet -c sha256)
+[[ -x /usr/lib/fprintd && -f /usr/lib/security/pam_fprintd.so && -f /usr/lib/libfprint-2.so.2.0.0 ]]
+[[ -x /usr/bin/hexagonrpcd && -f /usr/lib/libhexagonrpc.so.0.5 ]]
+[[ -x /usr/lib/systemd/system-generators/zram-generator ]]
+[[ -L /usr/share/alsa/ucm2/Qualcomm/sm8550/Xperia-PDX234 ]]
+echo "transaction-complete $(wc -l </run/before) $(wc -l </run/after)" >&3

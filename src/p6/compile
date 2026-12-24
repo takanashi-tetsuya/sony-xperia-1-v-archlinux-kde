@@ -1,0 +1,26 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+export CROSS_COMPILE=aarch64-linux-gnu-
+export PHONEWAVE_KERNEL="$X/build/boot-kernel/src-a9bd7410e-$(sha256sum boot/et617-park.patch | cut -c1-16)"
+grep -q TEE_FP_IOC_PARK "$PHONEWAVE_KERNEL/include/uapi/linux/tee_fp.h"
+deps=$(mktemp -d)
+trap 'rm -rf -- "$deps"' EXIT
+bash p6/sources "$deps"
+export PHONEWAVE_DEPENDENCIES=$deps
+export PDX234_FPRINT_CROSS=$D/candidate/fingerprint/progress/cross.ini
+export CXX=$X/src/p6/cxx
+fp=$X/packages/xperia-fingerprint/services/fingerprint/egis
+out=${PDX234_FP_OUT:-$X/build/p6}
+mkdir -p "$out"
+work=$(mktemp -d "$out/egis.XXXXXX")
+"$fp/check"
+gcc -Wall -Werror "$fp/../gatekeeper/test_gatekeeper_worker.c" -o "$out/test-gatekeeper"
+"$out/test-gatekeeper"
+"$fp/build" "$B/firmware/sony/pdx234" "$work"
+for f in egis-fprintd egis-qtee-worker egis-fs egis-storage egis-wall pdx234-gatekeeper-worker;do
+    readelf -h "$work/libexec/$f" |grep -q "Machine:.*AArch64"
+    echo "rebuilt $f"
+done
+ln -sfnT "${work##*/}" "$out/current"

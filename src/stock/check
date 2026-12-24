@@ -1,0 +1,16 @@
+#!/bin/bash
+# Build from source and public dependencies, without a boot package or board inputs.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+k=${PDX_KERNEL_OBJ:-$X/build/stock-local/kernel}
+out=${1:-$X/build/stock-local/components}
+grep -Fx 'CONFIG_EXTRA_FIRMWARE=""' "$k/.config"
+grep -Fx 'CONFIG_INITRAMFS_SOURCE=""' "$k/.config"
+echo "6ff4d68247ea85ae7c28ec715a77a7df1545854394d5258409b6c3223a0dd012  $k/Module.symvers" | sha256sum --quiet -c -
+mkdir -p "$out"
+"$X/packages/pdx234-peripherals/build" "$k" "$out" "${PDX_PUBLIC_SOURCES:-$X/build/platform/sources}"
+python3 -IB "$X/packages/pdx234-wcn/qdss.py" > "$out/qdss.cfg"
+cd "$out"
+sha256sum qdss.cfg pdx234_nci.ko nfc-owner shutter > SHA256SUMS
+sha256sum -c SHA256SUMS

@@ -1,0 +1,133 @@
+--- a/wmi.c
++++ b/wmi.c
+@@ -800,4 +800,16 @@
+ 	void *ptr;
+
++	/* No addresses, payloads, key data or identifiers in this trace. */
++	if (ieee80211_is_auth(hdr->frame_control))
++		pr_info_ratelimited("pdx234-wlan submit %u %u %u %d %u %u %u\n",
++				    buf_id, frame->len, READ_ONCE(ar->scan.state),
++				    arvif->txpower, ar->txpower_limit_2g,
++				    ar->cfg_tx_chainmask,
++				    ether_addr_equal(hdr->addr2, vif->addr));
++	else if (ieee80211_is_assoc_req(hdr->frame_control) ||
++		 ieee80211_is_reassoc_req(hdr->frame_control))
++		pr_info_ratelimited("pdx234-wlan assoc-submit %u %u\n",
++				    buf_id, READ_ONCE(ar->scan.state));
++
+ 	buf_len = min_t(int, frame->len, WMI_MGMT_SEND_DOWNLD_LEN);
+
+@@ -2705,4 +2717,6 @@
+ 	else
+ 		arg->scan_priority = WMI_SCAN_PRIORITY_LOW;
++	cmd->scan_priority = cpu_to_le32(arg->scan_priority);
++	pr_info_ratelimited("pdx234-wlan priority %u\n", le32_to_cpu(cmd->scan_priority));
+ 	cmd->notify_scan_events = cpu_to_le32(arg->notify_scan_events);
+
+@@ -6510,4 +6524,13 @@
+ 	info->status.rates[0].idx = -1;
+
++	if (ieee80211_is_auth(((struct ieee80211_hdr *)msdu->data)->frame_control))
++		pr_info_ratelimited("pdx234-wlan completion %u %u %u\n",
++				    desc_id, status,
++				    !(info->flags & IEEE80211_TX_CTL_NO_ACK) && !status);
++	else if (ieee80211_is_assoc_req(((struct ieee80211_hdr *)msdu->data)->frame_control) ||
++		 ieee80211_is_reassoc_req(((struct ieee80211_hdr *)msdu->data)->frame_control))
++		pr_info_ratelimited("pdx234-wlan assoc-complete %u %u %u\n", desc_id, status,
++				    !(info->flags & IEEE80211_TX_CTL_NO_ACK) && !status);
++
+ 	if ((!(info->flags & IEEE80211_TX_CTL_NO_ACK)) && !status) {
+ 		info->flags |= IEEE80211_TX_STAT_ACK;
+@@ -6987,4 +7010,5 @@
+ 		pdev = &ab->pdevs[i];
+ 		ar = pdev->ar;
++		pr_info_ratelimited("pdx234-wlan phase reg-event\n");
+ 		ar->state_11d = ATH12K_11D_IDLE;
+ 		ar->ah->regd_updated = false;
+@@ -7354,4 +7378,10 @@
+ 		goto exit;
+ 	}
++
++	if (skb_headlen(skb) >= sizeof(struct ieee80211_hdr_3addr) &&
++	    ieee80211_is_auth(((struct ieee80211_hdr *)skb->data)->frame_control))
++		pr_info_ratelimited("pdx234-wlan receive %u %u %u\n",
++				    rx_ev.channel, rx_ev.status,
++				    test_bit(ATH12K_FLAG_CAC_RUNNING, &ar->dev_flags));
+
+ 	if ((test_bit(ATH12K_FLAG_CAC_RUNNING, &ar->dev_flags)) ||
+@@ -7584,7 +7614,9 @@
+ 	switch (le32_to_cpu(scan_ev.event_type)) {
+ 	case WMI_SCAN_EVENT_STARTED:
++		pr_info_ratelimited("pdx234-wlan phase wmi-start\n");
+ 		ath12k_wmi_event_scan_started(ar);
+ 		break;
+ 	case WMI_SCAN_EVENT_COMPLETED:
++		pr_info_ratelimited("pdx234-wlan phase wmi-end\n");
+ 		ath12k_wmi_event_scan_completed(ar);
+ 		break;
+--- a/mac.c
++++ b/mac.c
+@@ -5459,4 +5459,5 @@
+ 	lockdep_assert_wiphy(wiphy);
+
++	pr_info_ratelimited("pdx234-wlan phase cleanup\n");
+ 	arvif = ar->scan.arvif;
+
+@@ -5488,4 +5489,5 @@
+ 		};
+
++		pr_info_ratelimited("pdx234-wlan scan-end %u\n", (unsigned int)info.aborted);
+ 		ath12k_mac_scan_send_complete(ar, &info);
+ 	}
+@@ -5824,4 +5826,5 @@
+ 		arg->chan_list[i] = chan_list[i]->center_freq;
+
++	pr_info_ratelimited("pdx234-wlan scan-start %u\n", (unsigned int)arg->num_chan);
+ 	ret = ath12k_start_scan(ar, arg);
+ 	if (ret) {
+@@ -10412,4 +10415,5 @@
+ 		   "mac start 11d scan for vdev %d\n", vdev_id);
+
++	pr_info_ratelimited("pdx234-wlan phase reg-start\n");
+ 	ret = ath12k_wmi_send_11d_scan_start_cmd(ar, &arg);
+ 	if (ret) {
+--- a/pci.c
++++ b/pci.c
+@@ -1586,4 +1586,5 @@
+ 	ab_pci->register_window = 0;
+ 	clear_bit(ATH12K_PCI_FLAG_INIT_DONE, &ab_pci->flags);
++	printk_ratelimited(KERN_DEBUG "pdx234-wlan phase power-up\n");
+ 	ath12k_pci_sw_reset(ab_pci->ab, true);
+
+@@ -1598,4 +1599,5 @@
+ 		ath12k_pci_update_qrtr_node_id(ab);
+
++	printk_ratelimited(KERN_DEBUG "pdx234-wlan phase mhi-init\n");
+ 	ret = ath12k_mhi_start(ab_pci);
+ 	if (ret) {
+--- a/mhi.c
++++ b/mhi.c
+@@ -447,5 +447,7 @@
+ 		 * case as well.
+ 		 */
++		printk_ratelimited(KERN_DEBUG "pdx234-wlan phase mhi-start\n");
+ 		ret = mhi_sync_power_up(ab_pci->mhi_ctrl);
++		printk_ratelimited(KERN_DEBUG "pdx234-wlan phase mhi-done\n");
+ 		break;
+ 	case ATH12K_MHI_POWER_OFF:
+--- a/core.c
++++ b/core.c
+@@ -316,4 +316,5 @@
+ 		return ret;
+
++	printk_ratelimited(KERN_DEBUG "pdx234-wlan phase restart-wait\n");
+ 	time_left = wait_for_completion_timeout(&ab->restart_completed,
+ 						ATH12K_RESET_TIMEOUT_HZ);
+@@ -322,6 +323,7 @@
+ 		return -ETIMEDOUT;
+ 	}
+
++	printk_ratelimited(KERN_DEBUG "pdx234-wlan phase restart-done\n");
+ 	ath12k_core_restore_regd(ab);
+
+ 	return 0;

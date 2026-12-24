@@ -1,0 +1,10 @@
+#!/bin/bash
+# Resolve the same immutable payload for stage image generation and USB transfer.
+set -euo pipefail
+source "$(dirname "$0")/../env"
+plan=$(realpath -e "${PDX234_ROOT_PLAN:?set PDX234_ROOT_PLAN to a bundled root plan}")
+[[ $(dirname "$plan") == "$X/build/packaging" && ${plan##*/} == plan.* ]]
+cd "$plan"
+printf '%s  payload.partial\n' "$(sha256sum arch.tar | cut -d' ' -f1)" | cmp - arch.sha256
+tar -xOf arch.tar ./packages.sha256 | sha256sum | sed 's/  -$/  packages.sha256/' | cmp - manifest.sha256
+printf '%s\n' "$plan"

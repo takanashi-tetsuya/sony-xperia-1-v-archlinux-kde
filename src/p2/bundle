@@ -1,0 +1,23 @@
+sb=$X/build/spacebar
+for tool in spacebar spacebar-daemon; do
+    install -m755 "$src/telephony/run" "$tel/bin/$tool"
+    aarch64-linux-gnu-strip --strip-unneeded -o "$tel/libexec/$tool" "$mm/sms/$tool"
+    chmod 755 "$tel/libexec/$tool"
+done
+install -m644 "$mm/root/usr/lib/libcares.so.2" "$tel/lib/"
+sed "s|^Exec=spacebar |Exec=/usr/lib/modules/$v/kde-phone/bin/spacebar |;s|^MimeType=.*|MimeType=x-scheme-handler/sms;|" "$sb/org.kde.spacebar.desktop" >"$share/applications/org.kde.spacebar.desktop"
+install -m644 "$sb/org.kde.spacebar.svg" "$share/icons/hicolor/scalable/apps/"
+install -m644 "$sb/spacebar.notifyrc" "$share/knotifications6/"
+for lang in zh_TW zh_CN ja; do
+    msgfmt "$sb/po/$lang/spacebar.po" -o "$share/locale/$lang/LC_MESSAGES/spacebar.mo"
+done
+update-desktop-database "$share/applications"
+grep -Fqx 'x-scheme-handler/sms=org.kde.spacebar.desktop;' "$share/applications/mimeinfo.cache"
+install -m600 "$PDX_INPUTS/radio/internet.toml" "$b/sony-radio/"
+install -m644 "$src/p2/cellular.py" "$b/sony-radio/"
+install -m644 "$src/p2/xperia-sim1.service" "$u/"
+ln -s ../xperia-sim1.service "$u/ModemManager.service.wants/"
+if [[ $kind == test ]];then
+    install -m755 "$src/p2/probe.py" "$src/p2/status.py" "$src/p2/arrival.py" "$x/"
+    install -m755 "$src/p2/check" "$x/sms-check"
+fi

@@ -1,0 +1,141 @@
+#!/bin/bash
+set -euo pipefail
+umask 022
+source "$(dirname "$0")/env"
+cd "$X/build"
+v=7.3.7-pdx234-p0
+kind=$1
+tag=$2
+[[ $kind =~ ^(stage|test|dev|clean)$ && $tag =~ ^$kind([0-9]+)$ ]]
+series=${BASH_REMATCH[1]}
+payload_size=0
+if [[ $kind == stage ]]; then
+    archive=$(bash "$X/src/release/root-plan")
+    payload_size=$(stat -c %s "$archive/arch.tar")
+fi
+if [[ ${PDX234_USB2_TRIAL:-0} == 1 ]]; then
+    [[ ${PDX234_LOGIN_TRIAL:-0} == 1 && ${PDX234_WLAN_TRIAL:-0} == 1 ]]
+fi
+revision=$(bash "$X/src/release/revision")
+python3 -IB "$X/src/release/inputs.py"
+kernel=()
+if [[ $kind != stage ]]; then
+    kernel=("$X/build/boot-kernel/obj/arch/arm64/boot/Image")
+    (cd "$X/build/boot-kernel"; sha256sum --quiet -c inputs.sha256)
+fi
+mkdir -m700 "$tag"
+if [[ $kind != clean ]]; then
+    python3 -IB "$X/src/release/inputs.py" --platform bench
+fi
+if [[ $kind == stage ]]; then
+    # Booting a pre-Arch installation still needs its original service layout.
+    tree=${PDX234_INSTALLER_TREE:?provide the original installer tree for stage only}
+    python3 -IB "$X/src/release/check-installer.py" "$tree"
+    export B=$(realpath -e "$tree/$v")
+    mkdir "$tag/tree"
+    cp -a "$B" "$tag/tree/$v"
+else
+    bash "$X/src/stock/stage" "$tag" "$series"
+fi
+b=$PWD/$tag/tree/$v
+u=$b/systemd/system
+x=$b/libexec
+src=$X/src
+base=$D/candidate/modem/qms-full
+printf 'commit=%s\nseries=%s\ninputs=%s\n' "$revision" "$series" "$(sha256sum "$src/release/inputs.lock" |cut -d' ' -f1)" > "$b/pdx234-build"
+install -m644 "$src/release/abi.lock" "$b/pdx234-abi.lock"
+if [[ $kind == stage || $kind == test ]]; then
+    trial=$PDX_INPUTS/bench
+    cp -a "$trial"/libexec/{rotation.pub,rotation-host,usb_ready.py,rotation-panel.py,kde-check.py} "$x/"
+    cp -a "$trial/systemd/system/rotation-test.service" "$u/"
+    ln -s ../rotation-test.service "$u/multi-user.target.wants/rotation-test.service"
+    install -m755 "$src/report" "$x/"
+    install -m755 "$src/android-check" "$x/"
+    sed "s/@SIZE@/$payload_size/g" "$src/transport" >"$x/rotation-usb"
+    chmod 755 "$x/rotation-usb"
+elif [[ $kind == dev ]];then
+    trial=$PDX_INPUTS/bench
+    cp -a "$trial"/libexec/{rotation.pub,rotation-host,usb_ready.py} "$x/"
+    install -m755 "$src/dev-transport" "$x/rotation-usb"
+    install -m755 "$src/p6/trace" "$x/xperia-verify-trace"
+    install -m755 "$src/stability/pm-check" "$x/pm-check"
+    install -m644 "$src/stability/bench.py" "$x/"
+    sed -e 's/Xperia rotation test/Xperia private development/' -e '/^RuntimeMaxSec=/d' "$trial/systemd/system/rotation-test.service" > "$u/rotation-test.service"
+    printf 'Restart=on-failure\nRestartSec=5\n' >> "$u/rotation-test.service"
+    ln -s ../rotation-test.service "$u/multi-user.target.wants/rotation-test.service"
+elif [[ $kind != clean ]];then exit 1;fi
+if [[ $kind == stage ]];then
+    install -m755 "$src/install-root" "$x/"
+    install -m644 "$archive"/{manifest,arch}.sha256 "$x/"
+else
+    bash "$src/release/verify-rust" "$series" inputs
+    install -m644 "$X/build/rust/$series/build-info" "$b/pdx234-rust"
+    source "$src/session/bundle"
+    source "$src/wlan/bundle"
+    if [[ $kind == test ]];then sed -i 's/denial.service/pdx234-session.service/g;s/phonewave-flashed-packages denial /pdx234-android-setup pdx234-session /' "$x/kde-check.py";fi
+    source "$src/kde/bundle"
+    source "$src/platform/bundle"
+    source "$src/mobile/bundle"
+    source "$src/p5/bundle"
+    source "$src/p6/bundle"
+    source "$src/voice/bundle"
+    source "$src/telephony/bundle"
+    # Observe only the outcome of the existing asynchronous MM request.
+    python3 -IB "$src/dtmf/rebuild.py" "$X/build/$tag/keypad-daemon"
+    install -m755 "$X/build/$tag/keypad-daemon" "$b/kde-phone/libexec/modem-daemon"
+    source "$src/p2/bundle"
+    source "$src/p3/bundle"
+    source "$src/p4/bundle"
+    if [[ $kind == test ]]; then
+        install -m755 "$src/fix-overlay" "$x/"
+        install -m644 "$src/overlay-modes" "$x/"
+        mkdir -p "$u/pdx234-android-setup.service.d"
+        printf "%s\n" "[Service]" "ExecStartPre=/usr/lib/modules/%v/libexec/fix-overlay" > "$u/pdx234-android-setup.service.d/20-permissions.conf"
+    fi
+    install -m755 "$src/android-setup" "$x/"
+    for unit in session android-setup; do
+        install -m644 "$src/$unit.service" "$u/pdx234-$unit.service"
+        ln -s "../pdx234-$unit.service" "$u/multi-user.target.wants/"
+    done
+    if [[ $kind == dev && ${PDX234_LOGIN_TRIAL:-0} == 1 ]]; then
+        source "$src/wlan/login-bundle"
+        if [[ ${PDX234_WLAN_TRIAL:-0} == 1 ]]; then
+            wlan_dir="$X/build/pm"
+            if [[ ${PDX234_HTT_TRIAL:-0} == 1 ]]; then
+                wlan_dir="$wlan_dir/htt-trial"
+            fi
+            (cd "$src"; sha256sum --quiet -c "$wlan_dir/ath12k.sha256")
+            install -m644 "$wlan_dir/ath12k.ko.zst" "$b/kernel/drivers/net/wireless/ath/ath12k/"
+            install -m644 "$wlan_dir/ath12k.sha256" "$b/pdx234-wlan.sha256"
+            if [[ ${PDX234_MHI_TRIAL:-0} == 1 ]]; then
+                (cd "$src"; sha256sum --quiet -c "$X/build/pm/mhi.sha256")
+                install -m644 "$X/build/pm/mhi.ko.zst" "$b/kernel/drivers/bus/mhi/host/"
+                install -m644 "$X/build/pm/mhi.sha256" "$b/pdx234-mhi.sha256"
+            fi
+            if [[ ${PDX234_USB2_TRIAL:-0} == 1 ]]; then
+                install -m644 /dev/null "$b/pdx234-usb2-trial"
+                if [[ ${PDX234_NM_TRIAL:-0} == 1 ]]; then
+                    source "$src/wlan/nm/bundle"
+                    if [[ ${PDX234_PARALLEL_TRIAL:-0} == 1 ]]; then
+                        [[ ${PDX234_NM_MODE:-scan} =~ ^(scan|wow)$ && ${PDX234_MHI_TRIAL:-0} == 1 ]]
+                        install -m644 "$src/wlan/parallel.py" "$x/"
+                        install -m644 "$src/wlan/pdx234-wifi-rebind.service" "$u/"
+                        install -m644 "$src/wlan/pdx234-wifi-sleep.service" "$u/"
+                        install -d "$u/sleep.target.wants"
+                        ln -s ../pdx234-wifi-sleep.service "$u/sleep.target.wants/"
+                    fi
+                fi
+            fi
+        fi
+    fi
+    if [[ $kind == dev && ${PDX234_MIGRATE:-0} == 1 ]]; then
+        bash "$src/migration/bundle" "$b"
+    fi
+    for f in "$x"/{start-mobile,select-output,open-camera,android-setup}; do bash -n "$f"; done
+    grep -Fq 'KWIN_DRM_DEVICES=/dev/dri/$card' "$x/select-output"
+fi
+if [[ $kind != stage ]]; then bash "$src/release/verify-rust" "$series" "$kind"; fi
+chmod -R go-w "$b"
+[[ $(bash "$src/release/revision") == "$revision" ]]
+python3 -B "$src/boot/pack.py" "$base/rc2/boot.img" "$PWD/$tag" "${kernel[@]}"
+sha256sum "$tag/boot.img" >"$tag/boot.sha256"

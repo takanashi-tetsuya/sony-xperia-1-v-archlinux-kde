@@ -1,0 +1,25 @@
+#!/usr/bin/bash
+# Invoked by initramfs via chroot before services open the original root.
+set -euo pipefail
+export PATH=/usr/bin LC_ALL=C
+umask 077
+from=/run/old
+to=/run/copy
+[[ -f $from/etc/pdx234-ready && -f $from/var/lib/pacman/local/ALPM_DB_VERSION ]]
+[[ ! -e $from/var/lib/pacman/db.lck && ! -e $from/etc/pdx234-pacman-v1 ]]
+[[ $from -ef / && ! $to -ef / && ! -L $to && -z $(ls -A "$to") ]]
+[[ $(stat -c %d "$to") == "$(stat -c %d /)" ]]
+usage=$(du -skx "$from")
+need=${usage%%[[:space:]]*}
+free=$(df -k --output=avail "$to"|tail -n1)
+(( free > need + 8388608 ))
+cp -ax --preserve=all "$from/." "$to/"
+for f in etc/passwd etc/shadow etc/group etc/machine-id var/lib/pacman/local/ALPM_DB_VERSION;do
+    a=$(sha256sum "$from/$f")
+    b=$(sha256sum "$to/$f")
+    [[ ${a%% *} == "${b%% *}" ]]
+done
+[[ -x $to/usr/lib/systemd/systemd && -d $to/home ]]
+sync -f "$to"
+printf 'cold-v1\n' >"$to/etc/pdx234-copy-v1"
+sync -f "$to"

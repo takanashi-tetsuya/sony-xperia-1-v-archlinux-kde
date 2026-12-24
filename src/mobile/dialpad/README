@@ -1,0 +1,5 @@
+Adapted from KDE Plasma Dialer 6.8.4, commit 71fedd37cc7e9d017a2e6dc371c73ffe59764c03,
+https://invent.kde.org/plasma-mobile/plasma-dialer, plasma-dialer/src/qml/dialpad/.
+LGPL-2.0-or-later. Local changes 2026-12-21: use a number editor, confirmation
+signal and DTMF via dmail instead of the org.kde.telephony singleton, size
+for portrait/landscape and omit USSD, device-code and voicemail shortcuts.

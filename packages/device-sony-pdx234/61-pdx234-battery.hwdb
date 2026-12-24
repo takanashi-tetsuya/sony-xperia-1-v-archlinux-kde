@@ -1,0 +1,2 @@
+battery:*:*:
+ CHARGE_LIMIT=75,80

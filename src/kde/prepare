@@ -1,0 +1,10 @@
+#!/bin/bash
+set -eu
+src=/usr/lib/droidloom/runtime/overrides/vendor/build.prop
+[[ -f $src && ! -L $src && -O $src ]]
+grep -qx 'ro.hardware.egl=mesa' "$src"
+grep -qx 'ro.hardware.vulkan=freedreno' "$src"
+umask 022
+out=/run/xperia-graphics/build.prop
+sed '/^debug\.hwui\.renderer=/d' "$src" >"$out"
+printf '\ndebug.hwui.renderer=skiagl\n' >>"$out"

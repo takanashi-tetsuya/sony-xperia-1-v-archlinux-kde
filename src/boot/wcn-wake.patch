@@ -1,0 +1,39 @@
+--- a/arch/arm64/boot/dts/qcom/sm8550-sony-xperia-yodo-pdx234.dts
++++ b/arch/arm64/boot/dts/qcom/sm8550-sony-xperia-yodo-pdx234.dts
+@@ -917,7 +917,9 @@
+ &pcie0 {
+ 	/* Kiwi uses a dedicated 256 MiB IOVA window below the IPA range. */
+ 	dma-ranges = <0x02000000 0x0 0xa0000000 0x0 0xa0000000 0x0 0x10000000>;
+-	wake-gpios = <&tlmm 96 GPIO_ACTIVE_HIGH>;
++	/* The LPASS PCIe DRV channel retains the WCN7850 link. */
++	qcom,drv-supported;
++	wake-gpios = <&tlmm 96 GPIO_ACTIVE_LOW>;
+ 	perst-gpios = <&tlmm 94 GPIO_ACTIVE_LOW>;
+ 
+ 	pinctrl-0 = <&pcie0_default_state>;
+--- a/drivers/pci/controller/dwc/pcie-qcom.c
++++ b/drivers/pci/controller/dwc/pcie-qcom.c
+@@ -2680,7 +2680,23 @@
+ 	if (!pcie)
+ 		return 0;
+ 
++	/* On pdx234 an armed WCN7850 in M3 must never lose its link.
++	 * Abort suspend if the wake interrupt or ADSP handoff is unavailable.
++	 */
++	if (pcie->drv_id >= 0 && of_machine_is_compatible("sony,pdx234") &&
++	    qcom_pcie_wake_armed(pcie)) {
++		if (!pcie->wake_armed)
++			return -EBUSY;
++
++		ret = qcom_pcie_drv_suspend(pcie);
++		if (ret)
++			return ret;
++
++		dev_dbg(dev, "pdx234 PCIe DRV handoff complete\n");
++		return 0;
++	}
++
+ 	if (!qcom_pcie_drv_suspend(pcie))
+ 		return 0;
+ 
+ 	ret = dw_pcie_suspend_noirq(pcie->pci);

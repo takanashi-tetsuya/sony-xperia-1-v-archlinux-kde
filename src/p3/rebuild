@@ -1,0 +1,7 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+for script in p3/{bundle,check,haptics,feedbackd,ready,prepare};do bash -n "$script";done
+udevadm verify p3/*.rules
+python3 -IB p3/test.py
+bash testing/paired-build "$1"

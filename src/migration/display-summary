@@ -1,0 +1,22 @@
+#!/usr/bin/bash
+# Only retain classified kernel messages. No process data or display contents.
+set -euo pipefail
+for boot in -2 -1 0; do
+    if journalctl -b "$boot" -k --no-pager -q -o short-monotonic |
+          awk -v boot="$boot" '
+          {
+              text=tolower($0)
+              if(text ~ /phone-init: arch cold copy ready/) copied++
+              if(text ~ /phone-init: arch copy failed/) failed++
+              if(text ~ /phone-init: root .*starting systemd/) {sub(/^\[ */, "", text);stamp=text+0}
+              if(text ~ /(dsi|mdss|dpu|drm|ana6707|adreno|gmu|msm_gpu|msm_disp|sde_encoder)/) {
+                  count++
+                  if(text ~ /fifo/) fifo++
+                  if(text ~ /underflow|underrun/) underflow++
+                  if(text ~ /timeout|timed out|timeout waiting/) timeout++
+                  if(text ~ /iommu|fault|hang|gpu crash/) fault++
+                  if(text ~ /fail|error|warn/) errors++
+              }
+          }
+          END {printf "boot=%d records=%d cold_ok=%d cold_error=%d init_s=%.1f fifo=%d underrun=%d timeout=%d fault=%d warnings=%d\n", boot,count,copied,failed,stamp,fifo,underflow,timeout,fault,errors}'; then :;fi
+done

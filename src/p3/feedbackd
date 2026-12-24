@@ -1,0 +1,8 @@
+#!/bin/bash
+set -eu
+root=/usr/lib/modules/$(uname -r)/xperia-feedback
+export LD_LIBRARY_PATH="$root/lib"
+export GSETTINGS_SCHEMA_DIR="$root/schema"
+export XDG_DATA_DIRS="$root/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+export FEEDBACK_THEME="$root/share/feedbackd/themes/default.json"
+exec "$root/feedbackd"

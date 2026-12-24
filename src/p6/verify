@@ -1,0 +1,52 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+fp=$X/packages/xperia-fingerprint
+for k in dev test clean;do
+    b=$X/build/$k$1/tree/7.3.7-pdx234-p0
+    u=$b/systemd/system
+    x=$b/libexec
+    (cd "$x";sha256sum -c egis-storage.sha256)
+    for f in egis-fprintd egis-wall egis-qtee-worker egis-storage egis-fs pdx234-gatekeeper-worker; do
+        cmp "$X/build/p6/current/libexec/$f" "$x/$f"
+    done
+    cmp "$X/build/p6/xperia-authorize" "$x/xperia-authorize"
+    cmp "$X/build/p6/arch/libfprint-2.so.2" "$x/libfprint-2.so.2"
+    cmp "$X/build/p6/helper" "$x/helper"
+    if grep -rF /usr/lib/phonewave-fingerprint/ "$u/fprintd.service.d/"; then exit 1; fi
+    if grep -Fq xperia-fp-check "$x/start-mobile"; then exit 1; fi
+    cmp "$X/build/p6/kde-enroll-auth" "$x/kde-enroll-auth"
+    [[ ! -e $x/enroll.py && ! -e $x/Enroll.qml && ! -e $x/xperia-first ]]
+    [[ ! -e $b/plasma-data/applications/org.xperia.Fingerprint.desktop ]]
+    for unit in xperia-enroll.socket xperia-enroll@.service;do cmp "$fp/systemd/$unit" "$u/$unit";done
+    readelf -d "$x/kde-enroll-auth" | grep -F 'libKF6WidgetsAddons.so.6' >/dev/null
+    test -f "$u/sockets.target.wants/xperia-enroll.socket"
+    test -f "$u/sockets.target.wants/pdx234-gatekeeper.socket"
+    grep -qx 'SocketMode=0600' "$u/xperia-enroll.socket"
+    grep -qx 'DirectoryMode=0700' "$u/xperia-enroll.socket"
+    grep -qx 'SocketUser=root' "$u/xperia-enroll.socket"
+    grep -qx 'ListenStream=/run/fingerprint-enroll/enroll.sock' "$u/xperia-enroll.socket"
+    grep -q 'DeviceAllow=/dev/tee_fp rw' "$u/fprintd.service.d/50-phonewave-fingerprint.conf"
+    cmp "$B/libexec/mobile-defaults" "$x/mobile-defaults"
+done
+echo 'Verified isolated ET617 services and KDE authorization'
+pam=$(tar xOf "$X"/build/payload/kscreenlocker-6.8.4-1-*.xz usr/lib/pam.d/kde-fingerprint)
+sum=$(printf '%s\n' "$pam"|sha256sum |cut -d' ' -f1)
+grep -Fq "$sum" p6/kde-touch
+policy=$(sed -n "s/^sed '\\(.*\\)' .*$/\\1/p" p6/kde-touch)
+changed=$(sed "$policy" <<<"$pam")
+grep -Eq '^-auth +required +pam_fprintd\.so timeout=-1 max-tries=3$' <<<"$changed"
+[[ $(sed 's/ timeout=-1 max-tries=3$//' <<<"$changed") == "$pam" ]]
+echo 'Fingerprint-only touch wait verified. KDE password profile unchanged.'
+
+kcm=usr/lib/qt6/plugins/plasma/kcms/systemsettings/kcm_users.so
+for pkg in fprintd accountsservice kcmutils plasma-settings kwidgetsaddons polkit-kde-agent;do
+    grep -q "^$pkg " "$X/build/payload/expected"
+done
+tar xOf "$X"/build/payload/plasma-workspace-6.8.4-1-*.xz "$kcm" | python3 -c '
+import sys
+data=sys.stdin.buffer.read()
+for key in (b"handset",b"SetPassword",b"net.reactivated.Fprint.Device",b"EnrollStart",b"DeleteEnrolledFinger",b"ListEnrolledFingers"):
+    assert key in data,key'
+echo 'KDE Users handset plugin, AccountsService and fprintd API checked'

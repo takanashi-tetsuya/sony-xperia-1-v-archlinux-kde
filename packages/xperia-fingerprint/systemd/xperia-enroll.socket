@@ -1,0 +1,11 @@
+[Unit]
+Description=One-time authorization from the ET617 enrollment worker
+
+[Socket]
+ListenStream=/run/fingerprint-enroll/enroll.sock
+DirectoryMode=0700
+SocketUser=root
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes

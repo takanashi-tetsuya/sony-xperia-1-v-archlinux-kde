@@ -1,0 +1,44 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+fp=$X/packages/xperia-fingerprint
+uff=$fp/services/fingerprint/uff
+out=${PDX234_FP_OUT:-$X/build/p6}
+up=$D/candidate/fingerprint/libfprint-build
+target=aarch64-unknown-linux-gnu
+export CARGO_TARGET_DIR="$out/cargo" CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+export CARGO_NET_OFFLINE=true
+cargo test --manifest-path "$uff/helper/Cargo.toml" --offline --locked
+cargo build --manifest-path "$uff/helper/Cargo.toml" --release --target "$target" --offline --locked
+aarch64-linux-gnu-strip -o "$out/helper" "$out/cargo/$target/release/xperia-fingerprint-helper"
+chmod 755 "$out/helper"
+[[ $(git -C "$up/libfprint" rev-parse HEAD) == 80a4b5ec612892c5c056c48dddaa561452cf37ec ]]
+work=$(mktemp -d "$out/libfprint.XXXXXXXX")
+cd "$work"
+mkdir port
+git -C "$up/libfprint" archive HEAD |tar -C port -xf -
+for p in "$uff/libfprint/"*.patch;do patch -d port -Np1 -s <"$p";done
+cp "$uff/libfprint/uff.c" port/libfprint/drivers/
+cp "$uff/libfprint/test-uff-suspend.c" port/tests/
+patch -p1 -s -d port <"$fp/libfprint-cross-build.patch"
+sed 's@/usr/lib/phonewave-fingerprint/helper@/run/phonewave-fingerprint/tail/libexec/helper@g' "$up/cross.ini" >cross.ini
+sed -i "s/^c_args = \\[/c_args = ['-fstack-protector-strong', '-D_FORTIFY_SOURCE=3', '-fstack-clash-protection',/" cross.ini
+# Only the installed tests path exists on the phone. Never embed a host path.
+patch --fuzz=0 -p1 -s -d port <"$X/src/p6/no-host-path.patch"
+export PKG_CONFIG_FDO_SYSROOT_RULES=1
+unset PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR CFLAGS CXXFLAGS LDFLAGS
+meson setup build port --cross-file cross.ini --prefix=/usr --libexecdir=lib --buildtype=release --wrap-mode=nodownload -D drivers=default -D introspection=false -D doc=false -D gtk-examples=false -D installed-tests=false -D udev_rules=disabled -D udev_hwdb=disabled
+meson compile -C build -j 8 fprint-2 fp-enums.h
+lib=build/libfprint/libfprint-2.so.2.0.0
+exports() { aarch64-linux-gnu-nm -D --defined-only "$1" |awk '{print $3}'|sort; }
+bash "$X/src/platform/cache-biometrics"
+tar xOf "$X/build/pkgs/libfprint-1.94.100-2-aarch64.pkg.tar.xz" usr/lib/libfprint-2.so.2.0.0 >arch.so
+exports arch.so >original.abi
+exports "$lib" >port.abi
+cmp original.abi port.abi
+mkdir -p "$out/arch"
+aarch64-linux-gnu-strip --strip-unneeded -o "$out/arch/libfprint-2.so.2" "$lib"
+strings "$out/arch/libfprint-2.so.2"|grep -Fx '/run/phonewave-fingerprint/tail/libexec/helper'
+if grep -aFq "$work" "$out/arch/libfprint-2.so.2"; then exit 1;fi
+echo "ARM64 fingerprint ABI match ($(wc -l <port.abi) exported symbols)"

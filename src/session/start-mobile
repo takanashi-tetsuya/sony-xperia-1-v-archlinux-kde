@@ -1,0 +1,15 @@
+#!/bin/bash
+set -eu
+[[ -n ${KWIN_DRM_DEVICES:-} && -c $KWIN_DRM_DEVICES ]]
+release=$(uname -r)
+modules=/usr/lib/modules/$release
+XDG_RUNTIME_DIR=/run/user/$(id -u)
+export XDG_RUNTIME_DIR
+export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+if [[ $(pacman -Q plasma-mobile 2>/dev/null) == "plasma-mobile 6.8.4-1" ]]; then
+    export XDG_DATA_DIRS="$modules/plasma-data:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+else
+    echo "pdx234: Plasma Mobile version mismatch, skipping the 6.8.4 overlay. Run $modules/libexec/pdx234-upgrade-check." >&2
+fi
+"$modules/libexec/mobile-defaults" || echo "Xperia mobile preferences failed" >&2
+exec /usr/lib/plasma-dbus-run-session-if-needed /usr/bin/startplasmamobile

@@ -1,0 +1,38 @@
+#!/bin/bash
+# Use the exact Arch include files without opening any host sound device.
+set -euo pipefail
+source "$(dirname "$0")/../env"
+[[ $1 =~ ^(dev|clean|test)[0-9]+$ ]]
+base=$X/build/$1/tree/7.3.7-pdx234-p0/pdx234-ucm
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+tar -xf "$X"/build/payload/alsa-ucm-conf-*.xz -C "$tmp" usr/share/alsa/ucm2
+export ALSA_CONFIG_UCM2="$tmp/usr/share/alsa/ucm2"
+cd "$ALSA_CONFIG_UCM2"
+mkdir -p conf.virt.d Qualcomm/sm8550/Xperia-PDX234
+for f in "$base"/*.conf;do
+    sed -e 's/${CardId}/XperiaPDX234/g' -e "s|/run/pdx234-speaker-ready|$tmp/ready|g;s|/run/pdx234-speaker-eq.so|$tmp/pcm.so|g" "$f" >"Qualcomm/sm8550/Xperia-PDX234/${f##*/}"
+done
+cp Qualcomm/sm8550/Xperia-PDX234/Xperia-PDX234.conf conf.virt.d/
+for state in muted eqonly direct protected;do
+    case $state in
+        eqonly) touch "$tmp/pcm.so" ;;
+        direct) unlink "$tmp/pcm.so";touch "$tmp/ready" ;;
+        protected) touch "$tmp/pcm.so" ;;
+    esac
+    alsaucm -c Xperia-PDX234 dump text > "$tmp/$state"
+    printf '%s ' "$state"
+    grep -E 'PlaybackPCM|CapturePCM' "$tmp/$state" |tr -s ' ' |tr '\n' ' '
+    echo
+done
+for state in muted eqonly;do
+    [[ $(grep -c PlaybackPCM "$tmp/$state") == 1 && $(grep -c CapturePCM "$tmp/$state") == 3 ]]
+    ! grep -qE 'xperia_eq|hw:XperiaPDX234,13' "$tmp/$state" || exit 1
+done
+for state in direct protected;do
+    [[ $(grep -c PlaybackPCM "$tmp/$state") == 3 && $(grep -c CapturePCM "$tmp/$state") == 4 ]]
+    [[ $(grep -c 'hw:XperiaPDX234,13' "$tmp/$state") == 2 ]]
+done
+[[ $(grep -c 'PlaybackPCM .*hw:XperiaPDX234,0' "$tmp/direct") == 2 ]]
+[[ $(grep -c 'PlaybackPCM .*xperia_eq' "$tmp/protected") == 1 ]]
+echo 'UCM unavailable/ready gate, EQ and voice PCM checks passed'

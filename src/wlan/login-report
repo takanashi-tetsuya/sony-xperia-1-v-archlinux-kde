@@ -1,0 +1,54 @@
+#!/bin/bash
+# Return only known state values. No PAM conversations or environment dumps.
+set -eu
+export LC_ALL=C
+for p in kwallet-pam plasma-login-manager;do
+    pacman -Q "$p" 2>/dev/null || echo "$p absent"
+done
+systemctl show pdx234-session -p ActiveState -p SubState -p Result -p NRestarts -p ExecMainStatus
+for user in plasmalogin xperia; do
+    for exe in kwin_wayland plasma-keyboard plasmashell ksecretd; do
+        if pgrep -u "$user" -x "$exe" 2>/dev/null >/dev/null;then echo "$user $exe";fi
+    done
+done
+for sid in $(loginctl list-sessions --no-legend |awk '$3=="xperia" && $4=="seat0"{print $1}');do
+    loginctl show-session "$sid" -p Service -p LockedHint -p Type |grep -E '^(Service=(plasmalogin|login|plasmalogin-autologin)|LockedHint=(yes|no)|Type=(wayland|tty))$' || :
+done
+if [[ -S /run/user/1000/bus ]]; then
+    runuser -u xperia -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus systemctl --user show plasma-kwallet-pam.service -p Result -p ExecMainStatus -p ExecMainStartTimestampMonotonic |grep -E '^(Result=[a-z-]+|ExecMain(StartTimestampMonotonic|Status)=[0-9]+)$' || :
+fi
+journalctl -b -u pdx234-session --no-pager -o cat -n 400 | awk '
+/Plasma Login packages ready/{ready++}
+/pam_kwallet5.*not a graphical session/{skip++}
+/pam_kwallet5.*open_session called without/{missing++}
+/pam_kwallet5.*started successfully/{started++}
+/[Pp]ermission denied/{denied++}
+/[Ff]ailed to start|[Cc]ould not start|[Cc]annot start/{failed++}
+/signature .*invalid|failed to commit transaction|failed to prepare transaction/{pkg++}
+/[Uu]nknown user|[Uu]nknown group/{account++}
+END {print "ready",ready+0,"skip",skip+0,"missing",missing+0,"pam-start",started+0,"denied",denied+0,"failed",failed+0,"package-fail",pkg+0,"account-fail",account+0}'
+if pgrep -u xperia -x ksecretd >/dev/null;then
+    if pgrep -u xperia -f '^(/usr/bin/)?ksecretd +--pam-login( |$)' >/dev/null;then echo 'pam-instance yes';else echo 'pam-instance unknown';fi
+fi
+base=/usr/lib/modules/$(uname -r)
+journalctl -b --no-pager -o cat _UID=1000 -n 3000 |awk '
+/pdx234-kwin: password session/{p++}
+/pdx234-kwin: task overlay/{t++}
+/mobiletaskswitcher.*(failed|[Ee]rror|unavailable|not a type|not defined|Cannot|not installed)/{e++}
+END {print "kwin-session",p+0,"task-overlay",t+0,"task-errors",e+0}'
+if pgrep -u xperia -x kwin_wayland >/dev/null; then
+    userenv=(runuser -u xperia -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus)
+    for mode in home policy; do
+        dirs=/home/xperia/.config/plasma-mobile:/etc/xdg
+        [[ $mode == home ]] || dirs="$base/login-policy:$dirs"
+        for key in LockOnStart LockOnResume RequirePassword Autolock; do
+            value=$("${userenv[@]}" XDG_CONFIG_DIRS="$dirs" kreadconfig6 --file kscreenlockerrc --group Daemon --key "$key" || :)
+            case $value in true|false) echo "$mode $key $value";; *) echo "$mode $key default";; esac
+        done
+    done
+    if timeout 3 "${userenv[@]}" busctl --user get-property org.kde.KWin /Effects org.kde.kwin.Effects loadedEffects |grep -q '"mobiletaskswitcher"';then
+        echo 'tasks loaded'
+    else
+        echo 'tasks not confirmed'
+    fi
+fi

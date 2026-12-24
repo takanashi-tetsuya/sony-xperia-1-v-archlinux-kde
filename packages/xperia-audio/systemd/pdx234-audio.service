@@ -1,0 +1,18 @@
+[Unit]
+Description=Xperia CS35L45 speaker protection
+After=local-fs.target sound.target alsa-restore.service
+Before=pdx234-session.service systemd-user-sessions.service
+ConditionPathExists=/sys/firmware/devicetree/base
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=40
+ExecStartPre=/usr/bin/ln -sfnT /usr/lib/modules/%v/libexec/speaker-eq.so /run/pdx234-speaker-eq.so
+ExecStart=/usr/lib/modules/%v/libexec/install-limit
+ExecStart=/usr/bin/python3 -I -B /usr/lib/modules/%v/libexec/speaker-cal.py
+ExecStopPost=/usr/bin/rm -f /run/pdx234-speaker-ready /run/pdx234-speaker-eq.so
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=full

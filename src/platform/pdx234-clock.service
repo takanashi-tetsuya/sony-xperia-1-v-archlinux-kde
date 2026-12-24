@@ -1,0 +1,16 @@
+[Unit]
+Description=Restore offline time from the Xperia RTC before SNTP
+DefaultDependencies=no
+After=local-fs.target
+Before=time-set.target systemd-timesyncd.service sysinit.target shutdown.target
+Conflicts=shutdown.target
+Wants=time-set.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+StateDirectory=pdx234-clock
+StateDirectoryMode=0700
+UMask=0077
+CapabilityBoundingSet=CAP_SYS_TIME
+ExecStart=/usr/bin/python3 -IB /usr/lib/modules/%v/platform/clock.py restore

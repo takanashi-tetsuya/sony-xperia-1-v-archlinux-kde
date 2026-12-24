@@ -1,0 +1,32 @@
+#!/bin/bash
+# Build in a private sysroot from the same signed Arch snapshot as the target.
+set -euo pipefail
+source "$(dirname "$0")/../env"
+dest=$(realpath -e "${1:?staging root}")
+[[ -d $dest && $dest != / && ! -e $dest/usr/local/lib/xperia/sony-usb ]]
+cd "$X"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+root=$work/sysroot
+mkdir "$root"
+for name in glibc linux-api-headers wayland libjpeg-turbo; do
+    read -r _ version file digest < <(awk -v name="$name" '$1==name' build/packages.tsv)
+    pkg=build/pkgs/$file
+    echo "$digest  $pkg" | sha256sum --quiet -c -
+    gpgv --keyring "$X/build/keyrings/archlinuxarm.bin" "$pkg.sig" "$pkg"
+    tar -xf "$pkg" -C "$root" usr
+done
+cd packages/xperia-sony-usb
+mkdir "$work/headers"
+cp "$root/usr/include/turbojpeg.h" "$work/headers/"
+make BUILD="$work/host" CPPFLAGS="-I$work/headers" LIBS="-lwayland-client -l:libturbojpeg.so.0" check
+make BUILD="$work/arm" CC=aarch64-linux-gnu-gcc \
+    CPPFLAGS="--sysroot=$root -isystem $root/usr/include" \
+    LDFLAGS="-s -B$root/usr/lib -Wl,--allow-shlib-undefined -Wl,-rpath-link,$root/usr/lib" \
+    DESTDIR="$dest" install
+elf=$dest/usr/local/lib/xperia/sony-usb/uvc-view
+readelf -h "$elf" | grep 'Machine:.*AArch64'
+for soname in libwayland-client.so.0 libturbojpeg.so.0; do
+    readelf -d "$elf" | grep -F "[$soname]"
+done
+if readelf -d "$elf" | grep -E 'RPATH|RUNPATH';then exit 1;fi

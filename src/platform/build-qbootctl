@@ -1,0 +1,26 @@
+#!/bin/bash
+# Build the original HAL from a pinned export. Never run it on the host.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+repo=$PWD/build/platform/sources/qbootctl
+lock=$PWD/src/platform/qbootctl.sha256
+revision=39a6e6daaf029fb0a083777679a15ea2c18f72de
+dest=$(realpath -e "${1:?provide the platform directory}")
+[[ $(git -C "$repo" rev-parse --verify "$revision^{tree}") == e402cf26086ac967043972a252a752055dac77a5 ]]
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+git -C "$repo" archive "$revision" | tar -x -C "$tmp"
+cd "$tmp"
+sha256sum --strict --quiet -c "$lock"
+export LC_ALL=C
+aarch64-linux-gnu-gcc -std=gnu11 -O2 -static -I. -o qbootctl \
+    qbootctl.c bootctrl_impl.c gpt-utils.c ufs-bsg.c crc32.c
+readelf -h qbootctl |grep -q 'Machine:.*AArch64'
+if readelf -l qbootctl |grep 'INTERP';then exit 1;fi
+install -m755 qbootctl "$dest/"
+install -m644 LICENSE "$dest/qbootctl.LICENSE"
+{
+    echo "linux-msm/qbootctl $revision"
+    aarch64-linux-gnu-gcc -dumpfullversion
+    sha256sum qbootctl
+} >"$dest/qbootctl.build"

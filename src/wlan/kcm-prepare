@@ -1,0 +1,36 @@
+#!/bin/bash
+# Replace only this exact package's plugin for this boot. Never edit pacman files.
+set -euo pipefail
+# The optional transient unit only emits process classes. Do not log identifiers
+# or D-Bus payloads, even if a client exits during the lookup.
+if [[ ${1:-} == --watch ]]; then
+    echo "scan-source ready"
+    rule="type='method_call',interface='org.freedesktop.NetworkManager.Device.Wireless',member='RequestScan'"
+    stdbuf -oL dbus-monitor --system --profile "$rule" |
+    while read -r kind stamp serial sender dest path iface method _; do
+        [[ $kind == mc && $iface == org.freedesktop.NetworkManager.Device.Wireless &&
+           $method == RequestScan && $sender =~ ^:[0-9]+\.[0-9]+$ ]] || continue
+        reply=$(busctl --system --timeout=2s call org.freedesktop.DBus /org/freedesktop/DBus \
+            org.freedesktop.DBus GetConnectionUnixProcessID s "$sender" 2>/dev/null) || reply=
+        origin=unknown
+        if [[ $reply =~ ^u\ ([1-9][0-9]*)$ ]]; then
+            pid=${BASH_REMATCH[1]}
+            exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || exe=$(cat "/proc/$pid/comm" 2>/dev/null) || exe=
+            case ${exe##*/} in
+                plasma-settings|systemsettings|kcmshell6|plasmashell|kded6|nmcli) origin=${exe##*/} ;;
+                ?*) origin=other ;;
+            esac
+        fi
+        echo "scan-source $origin"
+    done
+    exit 0
+fi
+original=/usr/lib/qt6/plugins/plasma/kcms/systemsettings/kcm_mobile_wifi.so
+[[ -f $original && ! -L $original ]] || exit 0
+[[ $(pacman -Q plasma-nm) == 'plasma-nm 6.8.4-1' ]] || exit 0
+[[ $(sha256sum "$original" | cut -d' ' -f1) == f1133da49ce5ce66149326cd49ce0ff359aa5987789c7f38531b944c7467c5f7 ]] || exit 0
+mount --bind -o ro "$(dirname "$0")/wifi-kcm.so" "$original"
+systemd-run --quiet --no-block --collect --unit=pdx234-request-scan \
+    -p RuntimeMaxSec=15min -p LimitCORE=0 -p NoNewPrivileges=yes -p ProtectHome=yes \
+    -p ProtectSystem=strict -p RestrictAddressFamilies=AF_UNIX \
+    "$0" --watch || echo 'Scan observation unavailable' >&2

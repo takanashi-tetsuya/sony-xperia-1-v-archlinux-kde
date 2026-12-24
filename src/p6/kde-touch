@@ -1,0 +1,14 @@
+#!/bin/bash
+# Maintain the native locker's existing 3-try budget while waiting for a touch.
+# Only this known factory profile. Respect administrator overrides.
+set -euo pipefail
+file=/usr/lib/pam.d/kde-fingerprint
+[[ ! -e /etc/pam.d/kde-fingerprint && ! -L /etc/pam.d/kde-fingerprint ]] || exit 0
+[[ -f $file && ! -L $file && $(stat -c %u "$file") == 0 ]] || exit 0
+[[ $(sha256sum "$file"|cut -d' ' -f1) == 32734b4e1ec8b7f7e32b6cb2d68285c5c4f15f53736bba085096e76095181241 ]] || exit 0
+[[ $(pacman -Q fprintd) == 'fprintd 1.94.5-2' ]] || exit 0
+umask 022
+mkdir -p -m755 /run/xperia-pam
+sed 's/pam_fprintd\.so$/pam_fprintd.so timeout=-1 max-tries=3/' "$file" > /run/xperia-pam/kde-fingerprint
+grep -Eq '^-auth +required +pam_fprintd\.so timeout=-1 max-tries=3$' /run/xperia-pam/kde-fingerprint
+mount --bind -o ro /run/xperia-pam/kde-fingerprint "$file"

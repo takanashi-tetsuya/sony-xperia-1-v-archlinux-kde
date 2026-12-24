@@ -1,0 +1,14 @@
+# Replace Braun and its D-Bus control path. Keep the cold boot retry independent.
+ln -s /dev/null "$u/braun.service"
+mkdir -p "$u/pdx234-session.service.wants"
+ln -s ../pdx234-cci.service "$u/pdx234-session.service.wants/pdx234-cci.service"
+cam=$X/packages/xperia-camera
+install -m755 "$X/build/rust/$series/xperia-camera" "$x/"
+install -m644 "$cam/LICENSE" "$x/xperia-camera.LICENSE"
+install -m644 "$src/mobile/native.py" "$x/mobile/"
+install -d "$x/xperia-video"
+install -m644 "$src/mobile/native.py" "$src/p4/"{movie.py,mic_route.py,LICENSE.md} "$x/xperia-video/"
+sed "s/@KERNEL@/$v/g" "$src/p4/org.xperia.XperiaVideo.desktop" > "$b/plasma-data/applications/org.xperia.XperiaVideo.desktop"
+if [[ $kind == test ]]; then
+    install -m755 "$src/p4/probe" "$x/camera-check"
+fi

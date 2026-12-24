@@ -1,0 +1,12 @@
+[Unit]
+Description=Remember network time and the PMIC counter together
+After=pdx234-clock.service systemd-timesyncd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+StateDirectory=pdx234-clock
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ExecStart=/usr/bin/python3 -IB /usr/lib/modules/%v/platform/clock.py save

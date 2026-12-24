@@ -1,0 +1,39 @@
+# Sourced from isolated platform cross builds.
+python3 -IB "$X/src/release/inputs.py" --platform pacman
+export PATH="$base/tools/usr/bin:$PDX_INPUTS/pacman/usr/bin:$PATH"
+export MAKEPKG_LIBRARY="$base/tools/usr/share/makepkg"
+export LD_LIBRARY_PATH="$PDX_INPUTS/pacman/usr/lib/x86_64-linux-gnu"
+export CCACHE_DISABLE=1 PACMAN="$out/pacman-sim"
+printf '#!/bin/bash\nexec %q --config %q "$@"\n' "$PDX_INPUTS/pacman/usr/bin/pacman" "$X/build/pacman.conf" >"$PACMAN"
+chmod 755 "$PACMAN"
+sed -e 's/^CARCH=.*/CARCH="aarch64"/' -e 's/^CHOST=.*/CHOST="aarch64-linux-gnu"/' \
+    "$base/tools/etc/makepkg.conf" >"$out/makepkg.conf"
+SOURCE_DATE_EPOCH=$(git log -1 --format=%ct -- "packages/$package_name" "src/platform/build-$component")
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
+# makepkg records pwd -P in .BUILDINFO. Serialize the short build in a
+# stable directory and keep each result in its own unique output directory.
+exec 8>"$base/.$component-build.lock"
+flock 8
+work=$base/$component-makepkg
+[[ ! -e $work && ! -L $work ]] || { echo "Inspect previous $work staging directory" >&2; exit 1; }
+mv -T "$out/recipe" "$work"
+trap 'mv -T "$work" "$out/recipe"' EXIT
+cd "$work"
+makepkg --nodeps --noconfirm --check --config "$out/makepkg.conf"
+pkg=$(makepkg --packagelist --config "$out/makepkg.conf")
+if [[ -n ${split_names:-} ]]; then
+    mapfile -t archives <<<"$pkg"
+    [[ ${#archives[@]} == ${#split_names[@]} ]]
+    for i in "${!split_names[@]}"; do
+        [[ ${archives[i]} == "$work/${split_names[i]}"-*-aarch64.pkg.tar.gz ]]
+    done
+else
+    [[ $pkg == "$work/$package_name"-*-aarch64.pkg.tar.gz ]]
+fi
+cd "$out"
+mv -T "$work" "$out/recipe"
+trap - EXIT
+flock -u 8
+if [[ -z ${split_names:-} ]]; then
+    pkg=$out/recipe/${pkg##*/}
+fi

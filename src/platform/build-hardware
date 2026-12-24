@@ -1,0 +1,25 @@
+#!/bin/bash
+set -euo pipefail
+source "$(dirname "$0")/../env"
+cd "$X"
+base=$X/build/packaging
+tree=$(realpath -e "$1")
+[[ $tree == "$X"/build/dev*/tree/7.3.7-pdx234-p0 ]]
+out=$(mktemp -d "$base/hardware.XXXXXXXX")
+component=hardware
+package_name=pdx234-hardware
+mkdir -p "$out/recipe/input"
+cp packages/pdx234-hardware/{files,PKGBUILD} "$out/recipe/"
+(
+    cd "$tree"
+    while read -r file; do
+        [[ -f $file && ! -L $file ]]
+        cp --parents "$file" "$out/recipe/input"
+        sha256sum "$file"
+    done <"$out/recipe/files"
+) >"$out/recipe/sha256"
+source "$X/src/platform/makepkg-arm64"
+mkdir "$out/check"
+tar -C "$out/check" -xf "$pkg"
+(cd "$out/check/usr/lib/pdx234-hardware"; sha256sum --quiet -c sha256)
+printf '%s\n' "$pkg" >"$base/last-hardware"

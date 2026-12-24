@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+[[ $1 =~ ^[0-9]+$ ]]
+a=$X/packages/xperia-audio
+for k in clean dev test;do
+    b=$X/build/$k$1/tree/7.3.7-pdx234-p0
+    u=$b/systemd/system
+    x=$b/libexec
+    cmp "$a/ucm/HiFi.conf" "$b/pdx234-ucm/HiFi.conf"
+    cmp voice/VoiceCall.conf "$b/pdx234-ucm/VoiceCall.conf"
+    for f in agent.py route.py;do cmp "voice/$f" "$x/mobile/$f";done
+    cmp "$a/wireplumber/51-xperia.conf" "$b/voice-policy/wireplumber/wireplumber.conf.d/51-xperia.conf"
+    cmp "$a/systemd/pdx234-audio.service" "$u/pdx234-audio.service"
+    cmp "$a/systemd/pdx234-speaker-limit.service" "$x/pdx234-speaker-limit.service"
+    for f in speaker-limit speaker-cal.py install-limit;do
+        cmp "$a/$f" "$x/$f"
+        [[ -x $x/$f ]]
+    done
+    grep -Fq 'Before=pdx234-session.service systemd-user-sessions.service' "$u/pdx234-audio.service"
+    if [[ $k != test ]];then [[ ! -e "$x/audio-check.py" ]];fi
+done
+bash p5/test-ucm "clean$1"
+/usr/bin/python3 -IB telephony/test-policy.py "clean$1"
+bash p4/verify "$1"
+echo "Protected Xperia and standard PipeWire profiles verified"

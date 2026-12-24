@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+source src/env
+out=$X/build/vmon
+base=$D/candidate/radio-pr/phonewave
+m4src=$base/devices/pdx234/audio/Xperia-PDX234.m4
+macros=$base/services/audio/topology
+m4 -I "$macros" "$m4src" >"$out/baseline.conf"
+alsatplg -c "$out/baseline.conf" -o "$out/baseline.bin" 2>"$out/baseline.log"
+cmp "$out/baseline.bin" "$X"/build/test15716/tree/*/firmware/qcom/sm8550/Xperia-PDX234-tplg.bin
+m4 -I "$macros" "$m4src" "$X/packages/xperia-audio/feedback/append.m4" >"$out/feedback.conf"
+alsatplg -c "$out/feedback.conf" -o "$out/feedback.bin" 2>"$out/topology.log"
+diff -u "$out/baseline.log" <(grep -v "undefined source widget/stream 'Senary MI2S Capture'" "$out/topology.log")

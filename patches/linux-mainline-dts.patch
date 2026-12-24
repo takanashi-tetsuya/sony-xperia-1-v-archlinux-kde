@@ -1,0 +1,57 @@
+diff --git a/arch/arm64/boot/dts/qcom/sm8550-sony-xperia-yodo-pdx234.dts b/arch/arm64/boot/dts/qcom/sm8550-sony-xperia-yodo-pdx234.dts
+index a23ebd3cd06573b00eadef60126a3f8ec193a07f..180f962c2ee387fa3966cf9176dcc33b69ce4751 100644
+--- a/arch/arm64/boot/dts/qcom/sm8550-sony-xperia-yodo-pdx234.dts
++++ b/arch/arm64/boot/dts/qcom/sm8550-sony-xperia-yodo-pdx234.dts
+@@ -469,6 +469,14 @@ &gpi_dma2 {
+ 	status = "okay";
+ };
+ 
++&gpu {
++	status = "okay";
++};
++
++&gpu_zap_shader {
++	firmware-name = "qcom/sm8550/Sony/yodo/a740_zap.mbn";
++};
++
+ &i2c_hub_2 {
+ 	clock-frequency = <400000>;
+ 	status = "okay";
+@@ -583,6 +591,11 @@ cirrus,gpio-ctrl2 {
+ 	};
+ };
+ 
++&iris {
++	firmware-name = "qcom/sm8550/Sony/pdx234/vpu30_4v.mbn";
++	status = "okay";
++};
++
+ &pcie0 {
+ 	pinctrl-0 = <&pcie0_default_state>;
+ 	pinctrl-names = "default";
+@@ -751,6 +764,25 @@ &uart7 {
+ 	status = "okay";
+ };
+ 
++&ufs_mem_hc {
++	reset-gpios = <&tlmm 210 GPIO_ACTIVE_LOW>;
++	limit-hs-gear = <4>;
++	vcc-supply = <&pm8550_l17>;
++	vcc-max-microamp = <1300000>;
++	vccq-supply = <&pm8550vs_3_l1>;
++	vccq-max-microamp = <1200000>;
++	vdd-hba-supply = <&pm8550vs_3_l3>;
++
++	status = "okay";
++};
++
++&ufs_mem_phy {
++	vdda-phy-supply = <&pm8550vs_1_l1>;
++	vdda-pll-supply = <&pm8550vs_2_l3>;
++
++	status = "okay";
++};
++
+ &usb_1 {
+ 	status = "okay";
+ };

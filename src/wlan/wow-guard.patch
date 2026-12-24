@@ -1,0 +1,17 @@
+--- a/wow.c
++++ b/wow.c
+@@ -1000,4 +1000,14 @@
+
+ exit:
++	/* A transport that is already flushing cannot start a new MAC.
++	 * Returning 1 would make mac80211 invoke drv_start() under the
++	 * wiphy lock before the recovery worker can acquire that lock.
++	 * Let cfg80211 close the interfaces on this resume error. Do not
++	 * impersonate the reset worker or wait for it under the lock.
++	 */
++	if (ret == -ESHUTDOWN &&
++	    test_bit(ATH12K_FLAG_CRASH_FLUSH, &ar->ab->dev_flags))
++		return ret;
++
+ 	if (ret) {
+ 		switch (ah->state) {

@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Build just the DTB using the same source overlays as test15716.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+[[ $# == 1 ]] || { echo "usage: $0 /path/to/linux-perpetua" >&2; exit 2; }
+"$here/tools/check-patch" linux-perpetua "$1"
+base=3f760a0959937f11f4a8e52587633eee51fa2f71
+mkdir -p "$here/build"
+work=$(mktemp -d "$here/build/dtb.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+mkdir "$work/src"
+git -C "$1" archive "$base" | tar -xf - -C "$work/src"
+cd "$work/src"
+GIT_CEILING_DIRECTORIES="$work" git apply --whitespace=nowarn "$here/patches/linux-perpetua.patch"
+cmp "$here/patches/sm8550-sony-xperia-yodo-pdx234.dts" arch/arm64/boot/dts/qcom/sm8550-sony-xperia-yodo-pdx234.dts
+for name in et617-park et617-wake wcn-wake pdx234-link cs40-basic; do
+    patch -s -p1 --fuzz=0 <"$here/src/boot/$name.patch"
+done
+export ARCH=arm64 CROSS_COMPILE=${CROSS_COMPILE-aarch64-linux-gnu-}
+cp "$here/src/stock/arm64.config" .config
+make -s olddefconfig
+target=qcom/sm8550-sony-xperia-yodo-pdx234.dtb
+make -s -j"${JOBS:-4}" "$target"
+install -m644 "arch/arm64/boot/dts/$target" "$here/build/${target##*/}"
+sha256sum "$here/build/${target##*/}"

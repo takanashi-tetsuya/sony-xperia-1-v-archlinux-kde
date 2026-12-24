@@ -1,0 +1,5 @@
+--- a/arch/arm64/boot/dts/qcom/sm8550-sony-xperia-yodo-pdx234.dts
++++ b/arch/arm64/boot/dts/qcom/sm8550-sony-xperia-yodo-pdx234.dts
+@@ -822 +822 @@
+-		firmware-name = "cs40l25a_a2h.wmfw";
++		trigger-gpios = <&tlmm 128 GPIO_ACTIVE_HIGH>;

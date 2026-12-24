@@ -1,0 +1,7 @@
+#!/bin/bash
+set -eu
+source "$(dirname "$0")/../env"
+cd "$X/build/mm"
+mkdir -p obj
+python3 -B "$X/src/telephony/compile.py"
+ninja -C obj -k 12 -j7

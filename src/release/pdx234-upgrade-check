@@ -1,0 +1,75 @@
+#!/usr/bin/python3 -I
+"""Check installed versions and pending upgrades without changing the pacman DB."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+def read_versions(text):
+    versions = {}
+    for line in text.splitlines():
+        name, version = line.split()
+        if name in versions:
+            raise ValueError('duplicate package ' + name)
+        versions[name] = version
+    if not versions:
+        raise ValueError('empty package list')
+    return versions
+
+
+def query(flag):
+    result = subprocess.run(['/usr/bin/pacman', flag], env={**os.environ, 'LC_ALL': 'C'},
+                            capture_output=True, text=True, check=False)
+    if result.stderr or result.returncode:
+        if flag == '-Qu' and result.returncode == 1 and not result.stderr and not result.stdout:
+            return ''
+        raise RuntimeError(result.stderr or f'pacman {flag} failed')
+    return result.stdout
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--installed', type=Path, help='offline pacman -Q list')
+    parser.add_argument('--pending', type=Path, help='offline pacman -Qu list')
+    parser.add_argument('--transaction', action='store_true', help='pacman hook target names on stdin')
+    parser.add_argument('--report', action='store_true', help='print transaction impact without aborting')
+    args = parser.parse_args()
+    if args.report and not args.transaction:
+        parser.error('--report requires --transaction')
+    locked = read_versions(Path(__file__).resolve().with_name('abi.lock').read_text())
+    if args.transaction:
+        targets = {line.strip() for line in sys.stdin if line.strip()}
+        if not targets:
+            raise ValueError('empty transaction')
+        blocked = sorted(locked.keys() & targets)
+        if blocked:
+            print('Xperia ABI review required. Rebuild and validate the paired image for', *blocked, file=sys.stderr)
+        return int(bool(blocked) and not args.report)
+    if bool(args.installed) != bool(args.pending):
+        parser.error('provide both offline lists together')
+    current = read_versions(args.installed.read_text() if args.installed else query('-Q'))
+    pending = args.pending.read_text() if args.pending else query('-Qu')
+    changed = set()
+    for line in pending.splitlines():
+        fields = line.split()
+        if len(fields) < 4 or fields[2] != '->':
+            raise ValueError('invalid upgrade record')
+        if fields[0] in locked:
+            changed.add(fields[0])
+            print('pending', line)
+    for name, version in locked.items():
+        if current.get(name) != version:
+            changed.add(name)
+            print(name, 'expected', version, 'installed', current.get(name, 'MISSING'))
+    print(len(locked), 'pinned packages checked,', len(changed), 'require review')
+    return int(bool(changed))
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except (ValueError, OSError, RuntimeError) as error:
+        print(error, file=sys.stderr)
+        sys.exit(2)

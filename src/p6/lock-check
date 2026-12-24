@@ -1,0 +1,23 @@
+    export LC_ALL=C
+    echo "account $(passwd -S xperia |awk '{print $2}')"
+    [[ ! -s /var/lib/pdx234-gatekeeper/enrollment ]] || echo 'hardware credential present'
+    [[ ! -e /home/xperia/.config/pdx234-configured ]] || echo 'locker configured'
+    [[ ! -e /home/xperia/.config/pdx234-test-unlocked ]] || echo 'trial unlock'
+    for u in pdx234-gatekeeper.socket xperia-enroll.socket fprintd.service goodix-secure-storage.service;do echo "$u $(systemctl is-active "$u")";done
+    for s in $(loginctl list-sessions --no-legend |awk '$3=="xperia" && $4=="seat0"{print $1}');do loginctl show-session "$s" -p LockedHint;done
+    pgrep -x -u xperia -f '(.*/)?kscreenlocker_greet( .*)?' >/dev/null && echo 'locker visible' || :
+    if [[ $SSH_ORIGINAL_COMMAND == fp-list ]];then
+        if fingers=$(timeout 15 fprintd-list xperia 2>/dev/null); then
+            echo "$fingers"|awk '/(left|right)-(thumb|index-finger|middle-finger|ring-finger|little-finger)/{n++}END {print "listed", n+0}'
+        else echo 'listing unavailable';fi
+    fi
+    journalctl -b --no-pager -o cat -u 'xperia-enroll@*.service' -u 'pdx234-gatekeeper@*.service' -u fprintd.service -n 80 |awk '
+      /Gatekeeper operation=1 result=0 /{c++}
+      /Gatekeeper operation=3 result=0 /{a++}
+      /[Ff]ailed|denied|[Ee]rror/{e++}
+      END{print "Gatekeeper creates",c+0,"authorizations",a+0,"error lines",e+0}'
+    journalctl -b --no-pager -o cat -n 140 _COMM=kscreenlocker_w + _COMM=kscreenlocker_g + _EXE=/usr/lib/kscreenlocker_worker |awk '
+      /pam_fprintd|kde-fingerprint/{n++}
+      /verify-match|verify result: match/{m++}
+      /verify-no-match/{r++}
+      END{print "PAM fingerprint log lines",n+0,"match",m+0,"reject",r+0}'

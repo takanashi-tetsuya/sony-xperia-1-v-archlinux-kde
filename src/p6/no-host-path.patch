@@ -1,0 +1,8 @@
+--- a/libfprint/fpi-device.c
++++ b/libfprint/fpi-device.c
+@@ -100,5 +100,4 @@
+         {
+           const char *dirs[] = {
+-            FPI_EMULATION_HELPER_BUILDDIR,
+             FPI_EMULATION_HELPER_INSTALLDIR,
+           };

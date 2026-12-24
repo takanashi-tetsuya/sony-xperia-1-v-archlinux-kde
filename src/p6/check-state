@@ -1,0 +1,12 @@
+    export LC_ALL=C
+    echo "account $(passwd -S xperia |awk '{print $2}')"
+    if getent shadow xperia |awk -F: '$1=="xperia" && ($2=="!" || $2=="!!"){ok=1} END{exit !ok}'; then echo 'initial eligible'; fi
+    [[ ! -S /run/xperia-first-password ]] || echo 'setup ready'
+    [[ ! -s /var/lib/pdx234-gatekeeper/enrollment ]] || echo 'hardware credential present'
+    [[ ! -e /home/xperia/.config/pdx234-configured ]] || echo 'locker configured'
+    [[ ! -e /home/xperia/.config/pdx234-test-unlocked ]] || echo 'trial unlock'
+    for u in xperia-first.service pdx234-gatekeeper.socket xperia-enroll.socket fprintd.service goodix-secure-storage.service;do echo "$u $(systemctl is-active "$u")";done
+    for s in $(loginctl list-sessions --no-legend |awk '$3=="xperia" && $4=="seat0"{print $1}');do loginctl show-session "$s" -p LockedHint;done
+    count=$(timeout 12 fprintd-list xperia 2>/dev/null |grep -Ec '^.*(left|right)-(thumb|index-finger|middle-finger|ring-finger|little-finger)' || :)
+    echo "listed $count"
+    journalctl -b --no-pager -o cat -n 60 -u fprintd.service -u 'xperia-enroll@*.service' -u 'pdx234-gatekeeper@*.service' |awk '/[Ff]ailed|denied|[Ee]rror/{n++} END{print "error lines",n+0}'

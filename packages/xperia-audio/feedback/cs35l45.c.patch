@@ -1,0 +1,84 @@
+--- a/cs35l45.c
++++ b/cs35l45.c
+@@ -517,10 +517,6 @@
+ 	{ "VDD_BSTMON", NULL, "VDD_BSTMON_EN" },
+ 
+ 	{ "Capture", NULL, "ASP_TX1"},
+-	{ "Capture", NULL, "ASP_TX2"},
+-	{ "Capture", NULL, "ASP_TX3"},
+-	{ "Capture", NULL, "ASP_TX4"},
+-	{ "Capture", NULL, "ASP_TX5"},
+ 	{ "ASP_TX1", NULL, "ASP_TX1 Source"},
+ 	{ "ASP_TX2", NULL, "ASP_TX2 Source"},
+ 	{ "ASP_TX3", NULL, "ASP_TX3 Source"},
+@@ -694,6 +690,42 @@
+ 	return 0;
+ }
+ 
++/* Private instrumented build. Both SDOUTs share SD1. Only TX1 is routed. */
++static bool vmon_arm;
++module_param(vmon_arm, bool, 0600);
++
++static int pdx234_slot(struct snd_soc_dai *dai, unsigned int mask)
++{
++	struct cs35l45_private *cs = snd_soc_component_get_drvdata(dai->component);
++	const char *side = dai->component->name_prefix;
++	unsigned int slot, value;
++	int ret;
++
++	if (!READ_ONCE(vmon_arm) || !side || (strcmp(side, "L") && strcmp(side, "R")))
++		return -EPERM;
++	slot = !strcmp(side, "R");
++	if (mask != BIT(slot))
++		return -EINVAL;
++	ret = regmap_read_bypassed(cs->regmap, CS35L45_ASP_CONTROL3, &value);
++	if (ret || (value & CS35L45_ASP_DOUT_HIZ_CTRL_MASK) != 3)
++		return ret ?: -EIO;
++	ret = regmap_read_bypassed(cs->regmap, CS35L45_ASP_ENABLES1, &value);
++	if (ret || (value & GENMASK(4, 0)))
++		return ret ?: -EBUSY;
++	ret = regmap_read_bypassed(cs->regmap, CS35L45_ASPTX1_INPUT, &value);
++	if (ret || (value & CS35L45_PCM_SRC_MASK) != CS35L45_PCM_SRC_VMON)
++		return ret ?: -EINVAL;
++	ret = regmap_write_bits(cs->regmap, CS35L45_ASP_FRAME_CONTROL1,
++				CS35L45_ASP_TX1_SLOT_MASK, slot);
++	if (ret)
++		return ret;
++	ret = regmap_read_bypassed(cs->regmap, CS35L45_ASP_FRAME_CONTROL1, &value);
++	if (ret || (value & CS35L45_ASP_TX1_SLOT_MASK) != slot)
++		return ret ?: -EIO;
++	dev_info(cs->dev, "feedback TX1 slot %u verified\n", slot);
++	return 0;
++}
++
+ static int cs35l45_asp_hw_params(struct snd_pcm_substream *substream,
+ 				 struct snd_pcm_hw_params *params,
+ 				 struct snd_soc_dai *dai)
+@@ -701,6 +733,10 @@
+ 	struct cs35l45_private *cs35l45 = snd_soc_component_get_drvdata(dai->component);
+ 	unsigned int asp_width, asp_wl, global_fs, slot_multiple, asp_fmt;
+ 	int bclk;
++
++	if (substream->stream == SNDRV_PCM_STREAM_CAPTURE &&
++	    (!READ_ONCE(vmon_arm) || params_rate(params) != 48000 || params_width(params) != 24))
++		return -EPERM;
+ 
+ 	switch (params_rate(params)) {
+ 	case 44100:
+@@ -775,6 +811,16 @@
+ 
+ 	if (slot_width && ((slot_width < 16) || (slot_width > 128)))
+ 		return -EINVAL;
++
++	if (tx_mask) {
++		int ret;
++
++		if (slots != 2 || slot_width != 32)
++			return -EINVAL;
++		ret = pdx234_slot(dai, tx_mask);
++		if (ret)
++			return ret;
++	}
+ 
+ 	cs35l45->slot_width = slot_width;
+ 	cs35l45->slot_count = slots;

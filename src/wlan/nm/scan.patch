@@ -1,0 +1,96 @@
+--- a/src/core/nm-manager.c
++++ b/src/core/nm-manager.c
+@@ -7,6 +7,7 @@
+ #include "src/core/nm-default-daemon.h"
+
+ #include "nm-manager.h"
++#include "pdx234-scan.h"
+
+ #include <fcntl.h>
+ #include <limits.h>
+@@ -7348,6 +7349,32 @@
+                 if (suspending)
+                     continue;
+             }
++            if (nm_device_get_device_type(device) == NM_DEVICE_TYPE_WIFI) {
++                GObject *owner;
++                guint mhz = 0;
++                int idx = nm_device_get_ip_ifindex(device);
++                const char *driver = nm_device_get_driver(device);
++
++                if (suspending && idx > 0 && driver && g_str_has_prefix(driver, "ath12k")
++                    && nm_device_get_state(device) == NM_DEVICE_STATE_ACTIVATED
++                    && nm_device_get_managed(device, FALSE)
++                    && nm_platform_link_is_connected(priv->platform, idx)
++                    && nm_platform_wifi_get_mode(priv->platform, idx) == _NM_802_11_MODE_INFRA
++                    && !device_is_wake_on_lan(priv->platform, device))
++                    mhz = nm_platform_wifi_get_frequency(priv->platform, idx);
++                owner = G_OBJECT(device);
++
++                if (pdx234_slot(nm_device_get_iface(device))) {
++                    pdx234_save(G_OBJECT(self), 0);
++                    if (suspending && g_file_test("/run/pdx234-parallel/request", G_FILE_TEST_IS_REGULAR))
++                        owner = G_OBJECT(self);
++                }
++                if (pdx234_save(owner, mhz))
++                    _LOGI(LOGD_SUSPEND, "pdx234-wlan: hint saved");
++                else
++                    _LOGI(LOGD_SUSPEND, "pdx234-wlan: hint skipped");
++            }
++
+             /* Wake-on-LAN devices will be taken down post-suspend rather than pre- */
+             if (suspending && device_is_wake_on_lan(priv->platform, device)) {
+                 _LOGD(LOGD_SUSPEND,
+@@ -7368,7 +7395,11 @@
+         if (waking_from_suspend) {
++            pdx234_arm(G_OBJECT(self), g_get_monotonic_time());
+             c_list_for_each_entry (device, &priv->devices_lst_head, devices_lst) {
+                 if (nm_device_is_software(device))
+                     continue;
++
++                if (nm_device_get_device_type(device) == NM_DEVICE_TYPE_WIFI)
++                    pdx234_arm(G_OBJECT(device), g_get_monotonic_time());
+
+                 /* Belatedly take down Wake-on-LAN devices; ideally we wouldn't have to do this
+                  * but for now it's the only way to make sure we re-check their connectivity.
+--- a/src/core/supplicant/nm-supplicant-interface.c
++++ b/src/core/supplicant/nm-supplicant-interface.c
+@@ -19,6 +19,9 @@
+ #include "libnm-std-aux/nm-dbus-compat.h"
+ #include "nm-supplicant-config.h"
+ #include "nm-supplicant-manager.h"
++#include "nm-manager.h"
++#include "devices/nm-device.h"
++#include "pdx234-scan.h"
+
+ #define DBUS_TIMEOUT_MSEC 20000
+ #define PMK_LIFETIME_SEC  (3600 * 24 * 7)
+@@ -2238,3 +2241,4 @@
++    _LOGI("pdx234-wlan: select network");
+     _dbus_connection_call(self,
+                           NM_WPAS_DBUS_IFACE_INTERFACE,
+                           "SelectNetwork",
+@@ -2824,7 +2828,23 @@
+     g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
+     g_variant_builder_add(&builder, "{sv}", "Type", g_variant_new_string("active"));
+     g_variant_builder_add(&builder, "{sv}", "AllowRoam", g_variant_new_boolean(FALSE));
++    if (priv->ifindex > 0) {
++        NMDevice *device = nm_manager_get_device_by_ifindex(NM_MANAGER_GET, priv->ifindex);
++
++        GObject *owner = G_OBJECT(device);
++        if (device && nm_device_get_state(device) == NM_DEVICE_STATE_DISCONNECTED)
++            _LOGI("pdx234-wlan: scan disconnected");
++        else
++            _LOGI("pdx234-wlan: scan other");
++        if (device && g_object_get_data(G_OBJECT(NM_MANAGER_GET), PDX234_KEY)
++            && pdx234_slot(nm_device_get_iface(device)))
++            owner = G_OBJECT(NM_MANAGER_GET);
++        if (device && pdx234_consume(owner, g_get_monotonic_time(),
++                                     nm_device_get_state(device) <= NM_DEVICE_STATE_DISCONNECTED,
++                                     ssids, ssids_len, &builder))
++            _LOGI("pdx234-wlan: hint used");
++    }
+     if (ssids_len > 0) {
+         GVariantBuilder ssids_builder;
+
+         g_variant_builder_init(&ssids_builder, G_VARIANT_TYPE_BYTESTRING_ARRAY);

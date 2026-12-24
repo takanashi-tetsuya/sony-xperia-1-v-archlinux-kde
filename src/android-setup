@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+uid=$(id -u xperia)
+[[ $uid -ge 1000 && $(getent passwd xperia | cut -d: -f6) == /home/xperia ]]
+for _ in {1..60}; do [[ ! -c /dev/dri/renderD128 ]] || break; sleep 1; done
+[[ -c /dev/dri/renderD128 ]]
+if [[ ! -s /etc/droidloom/cell.json ]]; then
+  /usr/lib/droidloom/droidloom-package-helper setup --uid "$uid" \
+    --data-home /home/xperia/.local/share --state-home /home/xperia/.local/state
+fi
+[[ -s /etc/droidloom/cell.json && -s /etc/droidloom/runtime.env ]]

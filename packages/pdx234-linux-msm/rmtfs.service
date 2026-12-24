@@ -1,0 +1,19 @@
+[Unit]
+Description=Xperia read-only modem file system
+
+[Service]
+Type=exec
+# Keep modem writes in memory. Extended UFS partition numbers can span majors.
+ExecStart=/usr/bin/rmtfs -r -P
+DevicePolicy=closed
+DeviceAllow=/dev/qcom_rmtfs_mem1 rw
+DeviceAllow=/dev/disk/by-partlabel/modemst1 r
+DeviceAllow=/dev/disk/by-partlabel/modemst2 r
+DeviceAllow=/dev/disk/by-partlabel/fsg r
+DeviceAllow=/dev/disk/by-partlabel/fsc r
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+PrivateTmp=yes

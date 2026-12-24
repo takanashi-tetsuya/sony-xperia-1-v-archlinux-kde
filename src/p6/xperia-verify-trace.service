@@ -1,0 +1,14 @@
+[Unit]
+Description=Local fingerprint verification test counters
+Before=pdx234-session.service
+After=dbus.service
+
+[Service]
+ExecStart=/usr/lib/modules/%v/libexec/xperia-verify-trace
+LimitCORE=0
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectSystem=full
+RuntimeMaxSec=1800

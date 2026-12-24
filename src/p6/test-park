@@ -1,0 +1,23 @@
+#!/bin/bash
+# Host fixture. Do not use actual QTEE devices, keys or sensor data.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+deps="$D/candidate/fingerprint"
+fp="$X/packages/xperia-fingerprint/services/fingerprint/egis"
+uapi="$X/build/boot-kernel/src-a9bd7410e-$(sha256sum boot/et617-park.patch | cut -c1-16)/include/uapi/linux"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/linux"
+cp "$uapi/tee_fp.h" "$work/linux/"
+python3 -B "$fp/hal/prepare.py" "$deps/sony16-src" "$work"
+q="$deps/quic-teec/libqcomtee/include"
+sed '/^#include <stdatomic.h>/d' "$q/qcomtee_object.h" >"$work/qcomtee_object.h"
+g++ -std=c++20 -O1 -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
+    -Wl,--gc-sections -fsanitize=undefined -fno-sanitize-recover=all \
+    -I"$work" -I"$fp/hal" -I"$fp" -isystem "$deps/sony16-src" -I"$q" \
+    -include memory -include bridge.h -include egistec/bix/BixProtocol.h \
+    -DPDX_WORKER '-DFP_TZ_FIRMWARE_PATH="unused"' "$fp/live/test-park.cpp" -o "$work/check"
+"$work/check" >"$work/out"
+printf 'UFW1 suspended\nUFW1 resumed\nUFW1 suspended\n' | diff -u - "$work/out"
+echo 'ET617 park, resume, ioctl errors and enrollment exclusion OK'

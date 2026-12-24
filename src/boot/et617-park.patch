@@ -1,0 +1,93 @@
+--- a/drivers/misc/tee-fp.c
++++ b/drivers/misc/tee-fp.c
+@@ -55,7 +55,7 @@
+ 	wait_queue_head_t wait;
+ 	atomic_t sequence;
+ 	atomic_t armed;
+-	bool level_high;
++	bool level_high, parked;
+ 	u32 seen, reset_sequence;
+ 	int irq;
+ 	bool opened, powered, removed, suspended_powered, suspended_wakeup;
+@@ -142,7 +142,10 @@
+ 		}
+ 		return ret;
+ 	}
+-	clk_bulk_disable_unprepare(fp->num_clks, fp->clks);
++	if (!fp->suspended_powered)
++		clk_bulk_disable_unprepare(fp->num_clks, fp->clks);
++	fp->suspended_powered = false;
++	fp->parked = false;
+ 	fp->powered = false;
+ 	return 0;
+ }
+@@ -210,7 +213,30 @@
+ 		ret = -ENODEV;
+ 		goto out;
+ 	}
++	if (fp->parked && cmd != TEE_FP_IOC_UNPARK &&
++	    cmd != TEE_FP_IOC_DISABLE_POWER && cmd != TEE_FP_IOC_GET_STATE) {
++		ret = -EBUSY;
++		goto out;
++	}
+ 	switch (cmd) {
++	case TEE_FP_IOC_PARK:
++		if (!fp->level_high)
++			ret = -EOPNOTSUPP;
++		else if (!fp->powered)
++			ret = -EHOSTDOWN;
++		else if (atomic_read(&fp->armed))
++			ret = -EBUSY;
++		else {
++			synchronize_irq(fp->irq);
++			fp->parked = true;
++		}
++		break;
++	case TEE_FP_IOC_UNPARK:
++		if (!fp->parked || fp->suspended_powered)
++			ret = -EINVAL;
++		else
++			fp->parked = false;
++		break;
+ 	case TEE_FP_IOC_ENABLE_POWER:
+ 		ret = tee_fp_power_on(fp, false);
+ 		break;
+@@ -433,7 +459,15 @@
+ 
+ 	mutex_lock(&fp->lock);
+ 	if (fp->powered) {
+-		if (!fp->retain_in_suspend) {
++		if (fp->level_high) {
++			/* Only the disarmed idle listener can park. */
++			if (!fp->parked || atomic_read(&fp->armed)) {
++				ret = -EBUSY;
++			} else {
++				clk_bulk_disable_unprepare(fp->num_clks, fp->clks);
++				fp->suspended_powered = true;
++			}
++		} else if (!fp->retain_in_suspend) {
+ 			/* Retained sensor sleep and wake-on-finger need separate validation. */
+ 			ret = -EBUSY;
+ 		} else if (device_may_wakeup(dev)) {
+@@ -467,7 +501,9 @@
+ 	} else if (fp->suspended_powered) {
+ 		ret = clk_bulk_prepare_enable(fp->num_clks, fp->clks);
+ 		if (!ret) {
+-			enable_irq(fp->irq);
++			/* The level-high worker rearms its one-shot IRQ after resume. */
++			if (!fp->level_high)
++				enable_irq(fp->irq);
+ 			fp->suspended_powered = false;
+ 		}
+ 	}
+--- a/include/uapi/linux/tee_fp.h
++++ b/include/uapi/linux/tee_fp.h
+@@ -36,4 +36,8 @@
+ /* Egis only. Power up with reset asserted until TEE_FP_IOC_RESET. */
+ #define TEE_FP_IOC_ENABLE_HELD _IO('G', 3)
+ 
++/* Park a disarmed level-high sensor for system sleep. */
++#define TEE_FP_IOC_PARK    _IO('G', 4)
++#define TEE_FP_IOC_UNPARK  _IO('G', 5)
++
+ #endif

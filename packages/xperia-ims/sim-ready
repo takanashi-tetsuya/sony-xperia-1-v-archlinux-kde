@@ -1,0 +1,46 @@
+#!/bin/bash
+# MPSS node 0 on PDX234 only. Query status; never submit a PIN or change slots.
+set -eu
+export LC_ALL=C
+# ExecCondition only. Use the settled ModemManager reason. An empty tray on
+# this modem may give two UIM errors rather than explicit "absent" records.
+if [[ ${1:-} == --if-equipped ]]; then
+    set -o pipefail
+    absent=0
+    deadline=$((SECONDS + 62))
+    for i in {1..32}; do
+        if result=$(timeout 3 mmcli -m any -K 2>/dev/null | awk '
+            $1 == "modem.generic.state" { state=$NF }
+            $1 == "modem.generic.state-failed-reason" { reason=$NF }
+            END {
+                if (state == "failed" && reason == "sim-missing") print "empty"
+                else if (state && state != "initializing" && state != "unknown") print "normal"
+            }'); then
+            case $result in
+                empty) absent=$((absent + 1)) ;;
+                normal) exit 0 ;;
+                *) absent=0 ;;
+            esac
+        else
+            absent=0
+        fi
+        if (( absent == 3 )); then
+            echo 'No SIM installed'
+            exit 1
+        fi
+        if (( SECONDS >= deadline )); then break; fi
+        sleep 2
+    done
+    # No positive result. Retain the original checks and errors.
+    exit 0
+fi
+for i in {1..25}; do
+    if timeout 4 qmicli -d qrtr://0 --uim-get-card-status 2>/dev/null |
+       grep -Eq "^[[:space:]]*Primary GW:[[:space:]]*slot '1', application '[0-9]+'"; then
+        echo 'Primary SIM1 ready'
+        exit 0
+    fi
+    sleep 1
+done
+echo 'Waiting for a primary SIM1 session'
+exit 1

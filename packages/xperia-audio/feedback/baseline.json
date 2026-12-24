@@ -1,0 +1,20 @@
+{
+  "trial": "test16704",
+  "boot_sha256": "504b7cc2f1fdae1729590bfd9903af9703825635c014265f45ad334e75028c3b",
+  "rate_hz": 48000,
+  "format": "S24_LE",
+  "channels": ["L", "R"],
+  "units": "signed VMON sample counts",
+  "columns": ["absolute_peak","whole_record_rms","max_40ms_750Hz","max_40ms_1250Hz"],
+  "quiet_frames": 19200,
+  "quiet": [
+    [[1297,333.58,20.16,19.50],[1862,740.55,29.28,25.96]],
+    [[1342,382.36,24.30,26.16],[2024,880.75,36.33,21.74]]
+  ],
+  "record_frames": 76800,
+  "burst_frames": 15360,
+  "burst_pcm_s16_peak": 512,
+  "digital_volume_db": -6,
+  "burst": [[99466,22785.47,66383.48,552.28],[139073,33654.73,1028.71,104844.49]],
+  "factory_protection": true
+}

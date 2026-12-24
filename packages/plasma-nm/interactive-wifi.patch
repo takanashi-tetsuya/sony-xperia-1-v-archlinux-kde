@@ -1,0 +1,11 @@
+--- a/kcms/kcm_wifi_mobile/ui/main.qml
++++ b/kcms/kcm_wifi_mobile/ui/main.qml
+@@ -86,7 +86,7 @@
+                 id: wifiSwitch
+                 text: i18n("Wi-Fi")
+                 checked: enabledConnections.wirelessEnabled
+-                onCheckedChanged: {
++                onToggled: {
+                     handler.enableWireless(checked);
+                     checked = Qt.binding(() => enabledConnections.wirelessEnabled);
+                 }

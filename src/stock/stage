@@ -1,0 +1,47 @@
+#!/bin/bash
+# The Arch board input has no sensor mode files, NFC binaries or shutter helper.
+set -euo pipefail
+source "$(dirname "$0")/../env"
+dest=$(realpath -e "$1")
+[[ ! -e "$dest/tree" && ! -L "$dest/tree" && $2 =~ ^[1-9][0-9]*$ ]]
+objects=$X/build/stock-local/series/$2
+[[ $(cat "$objects/commit") == "$(bash "$X/src/release/revision")" ]]
+(cd "$objects"; sha256sum --quiet --strict -c SHA256SUMS)
+mode=$(cat "$objects/haptics-mode")
+[[ $mode == "${PDX234_HAPTICS:-rom}" && ( $mode == prince || $mode == rom ) ]]
+p=$X/packages/pdx234-peripherals
+root=$dest/tree/7.3.7-pdx234-p0
+mkdir "$dest/tree"
+cp -a "$B" "$root"
+(cd "$objects/modules"; sha256sum --strict --quiet -c ../kernel.sha256)
+cp -a "$objects/modules/." "$root/"
+for sensor in imx563 imx650 imx663 imx888; do
+    file=$root/kernel/drivers/media/i2c/$sensor.ko.zst
+    [[ ! -e "$root/firmware/sony/pdx234/$sensor.bin" && ! -e $file ]]
+    install -m644 "$objects/$sensor.ko.zst" "$file"
+done
+install -m644 "$objects/qdss.cfg" "$root/firmware/ath12k/WCN7850/hw2.0/"
+install -m644 "$objects/pdx234_nci.ko" "$root/libexec/"
+install -m755 "$objects"/{shutter,nfc-owner} "$p/nfc-register" "$root/libexec/"
+install -m644 "$p/discover.py" "$root/libexec/nfc-presence.py"
+install -m644 "$objects/speaker-eq.so" "$root/libexec/"
+install -m644 "$objects/programs/cirrus/cs35l45-dsp1-spk-prot-xperia-pdx234-l.wmfw" "$root/firmware/cirrus/"
+if [[ $mode == prince ]]; then
+    install -m644 "$objects/programs/cs40l25a_a2h.wmfw" "$objects/cs40l20.bin" \
+        "$objects/tuning/cs40l25a_a2h.bin" "$root/firmware/"
+else
+    [[ -z $(find "$root/firmware" -iname '*cs40*') ]]
+fi
+install -m644 "$objects/tuning/cirrus/"*.bin "$root/firmware/cirrus/"
+# Both DSPs use the same code. Never share the left/right protection coefficients.
+amp=$root/firmware/cirrus/cs35l45-dsp1-spk-prot-xperia-pdx234
+install -m644 "$amp-l.wmfw" "$amp-r.wmfw"
+pins=$X/packages/xperia-audio/cirrus.sha256
+if [[ $mode == rom ]]; then
+    (cd "$root/firmware"; grep '  cirrus/cs35' "$pins" | sha256sum --strict --quiet -c -)
+else
+    (cd "$root/firmware"; sha256sum --strict --quiet -c "$pins")
+fi
+units=$root/systemd/system
+install -m644 "$p/pdx234-nfc.service" "$units/"
+ln -s ../pdx234-nfc.service "$units/multi-user.target.wants/"

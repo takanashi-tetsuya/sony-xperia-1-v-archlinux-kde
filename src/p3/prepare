@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+source "$(dirname "$0")/../env"
+cd "$X/build/mm"
+python3 -B "$X/src/telephony/fetch.py" --haptics
+# Use only the named archives just verified, in a fresh directory per image.
+python3 -IB - "$X/src/p3/packages.json" "$1" <<'PYTHON'
+from pathlib import Path
+import json,subprocess,sys
+dest=Path(sys.argv[2])
+dest.mkdir(mode=0o700)
+for pkg in json.loads(Path(sys.argv[1]).read_text()).values():
+    path=Path("pkgs")/pkg['FILENAME'][0]
+    subprocess.run(["tar","xf",path,"-C",dest,"usr/lib","usr/share"],check=True)
+PYTHON

@@ -1,0 +1,2 @@
+# Unified-diff context lines have a mandatory prefix before the kernel tabs.
+*.patch whitespace=-space-before-tab,-blank-at-eol

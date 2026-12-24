@@ -1,0 +1,22 @@
+#!/bin/bash
+# Offline ABI check only. No embedded init, no vendor partition or boot image.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LOCALVERSION=-pdx234-p0
+export KBUILD_BUILD_USER=builder KBUILD_BUILD_HOST=pdx234 KBUILD_BUILD_VERSION=1
+export LC_ALL=C
+k=${KERNEL_SRC:?"Set KERNEL_SRC to the fixed linux-perpetua checkout"}
+o="$X/build/stock-local/kernel"
+mkdir -p "$o"
+cd "$k"
+[[ $(git rev-parse HEAD) == a9bd7410e2014ff40de48981fc8d0af329cb2725 ]]
+git diff --quiet HEAD --
+export KBUILD_BUILD_TIMESTAMP="$(git show -s --format=%cD HEAD)"
+cp "$X/src/stock/arm64.config" "$o/.config"
+make O="$o" olddefconfig
+grep -Fx 'CONFIG_EXTRA_FIRMWARE=""' "$o/.config"
+grep -Fx 'CONFIG_INITRAMFS_SOURCE=""' "$o/.config"
+make O="$o" -j12 Image modules
+grep -Fx '7.3.7-pdx234-p0' "$o/include/config/kernel.release"
+echo "6ff4d68247ea85ae7c28ec715a77a7df1545854394d5258409b6c3223a0dd012  $o/Module.symvers" | sha256sum -c -

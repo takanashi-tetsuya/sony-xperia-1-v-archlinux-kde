@@ -1,0 +1,46 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Select the registered DSI output for Plasma. Never configure hardware here.
+set -euo pipefail
+base=/run/pdx234-display
+install -d -m755 "$base"
+shopt -s nullglob
+for _ in {1..180}; do
+    for con in /sys/class/drm/card*-DSI-1; do
+        card=${con##*/}
+        card=${card%-DSI-1}
+        [[ $card =~ ^card[0-9]+$ && -c /dev/dri/$card && -c /dev/dri/renderD128 ]] || continue
+        # A DRM device without fbdev can have no cached modes until the
+        # first GETCONNECTOR. Enumerate only this DSI connector, no modeset.
+        if [[ $(cat "$con/status") == unknown ]]; then
+            python3 -I -B - "/dev/dri/$card" "$con/connector_id" <<'DRM' || continue
+from ctypes import CDLL, c_int, c_uint32, c_void_p
+from pathlib import Path
+import os, sys
+drm = CDLL("libdrm.so.2")
+drm.drmModeGetConnector.argtypes = [c_int, c_uint32]
+drm.drmModeGetConnector.restype = c_void_p
+drm.drmModeFreeConnector.argtypes = [c_void_p]
+drm.drmModeFreeConnector.restype = None
+fd = os.open(sys.argv[1], os.O_RDWR | os.O_CLOEXEC)
+try:
+    connector = drm.drmModeGetConnector(fd, int(Path(sys.argv[2]).read_text()))
+    if not connector:
+        sys.exit(1)
+    drm.drmModeFreeConnector(connector)
+finally:
+    os.close(fd)
+DRM
+        fi
+        [[ $(cat "$con/status") == connected ]] || continue
+        grep -qx '1644x3840' "$con/modes" || continue
+        ln -sfn "$con" "$base/panel"
+        echo "KWIN_DRM_DEVICES=/dev/dri/$card" > "$base/prepared"
+        mv "$base/prepared" "$base/device.env"
+        echo "Plasma output $card DSI-1"
+        exit 0
+    done
+    sleep 0.15
+done
+echo 'DSI connector unavailable' >&2
+exit 1

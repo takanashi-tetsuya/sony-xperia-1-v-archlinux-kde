@@ -1,0 +1,37 @@
+#!/bin/bash
+# Index just the module tree, not the rest of the early userspace payload.
+set -euo pipefail
+root=$(realpath -e "$1")
+v=7.3.7-pdx234-p0
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+dest=$tmp/lib/modules/$v
+mkdir -p "$dest"
+cp -a "$root/kernel" "$dest/"
+# The four locally built camera modules join the kernel tree at stage time.
+if (( $# == 2 )); then
+    cp "$2"/imx{563,650,663,888}.ko.zst "$dest/kernel/drivers/media/i2c/"
+fi
+cp "$root"/modules.{order,builtin,builtin.modinfo} "$dest/"
+depmod -b "$tmp" "$v"
+grep -xF 'kernel/drivers/input/misc/cs40l25.ko.zst:' "$dest/modules.dep"
+modprobe -C /dev/null -d "$tmp" -S "$v" --show-depends cs40l25 | grep -F 'cs40l25.ko.zst'
+python3 -ISB - "$root/modules.dep" "$dest/modules.dep" <<'PY'
+from pathlib import Path
+import sys
+
+def deps(path):
+    return {mod: sorted(values.split()) for mod, values in
+            (line.split(':') for line in Path(path).read_text().splitlines())}
+
+old, new = map(deps, sys.argv[1:])
+mod = 'kernel/drivers/input/misc/cs40l25.ko.zst'
+if old.pop(mod) != ['kernel/drivers/firmware/cirrus/cs_dsp.ko.zst'] or new.pop(mod) or old != new:
+    raise ValueError('unexpected kernel dependency drift')
+PY
+for file in "$dest"/modules.*; do
+    case ${file##*/} in
+        modules.dep|modules.dep.bin) install -m644 "$file" "$root/" ;;
+        *) cmp "$file" "$root/${file##*/}" ;;
+    esac
+done

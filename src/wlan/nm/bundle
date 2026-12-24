@@ -1,0 +1,48 @@
+(
+    work=$X/build/pm/nm
+    cd "$src/wlan/nm"
+    sha256sum -c "$work/inputs.sha256"
+    (cd "$work"; sha256sum -c daemon.sha256)
+    if [[ ${PDX234_KCM_TRIAL:-0} == 1 ]]; then
+        grep -q '  scan-origin.patch$' "$work/inputs.sha256"
+        grep -aqF 'pdx234-wlan: caller ' "$work/NetworkManager"
+        sha256sum --quiet -c "$X/build/pm/wifi-kcm.sha256"
+        install -m644 "$X/build/pm/wifi-kcm.so" "$x/"
+        install -m755 "$src/wlan/kcm-prepare" "$x/"
+        install -m644 "$src/wlan/xperia-wifi-kcm.service" "$u/"
+        ln -s ../xperia-wifi-kcm.service "$u/multi-user.target.wants/"
+    elif grep -q '  scan-origin.patch$' "$work/inputs.sha256"; then
+        exit 1
+    fi
+    if [[ ${PDX234_AGENT_TRIAL:-0} == 1 ]]; then
+        grep -q '  agent.patch$' "$work/inputs.sha256"
+        grep -aqF 'pdx234-wlan: agent grace' "$work/NetworkManager"
+    elif grep -q '  agent.patch$' "$work/inputs.sha256" || grep -aqF 'pdx234-wlan: agent grace' "$work/NetworkManager"; then
+        echo 'Unexpected agent timing trial' >&2
+        exit 1
+    fi
+    install -Dm755 start "$x/nm-trial/start"
+    install -m755 "$work/NetworkManager" "$x/nm-trial/"
+    install -m644 "$work/daemon.sha256" "$x/nm-trial/"
+    case ${PDX234_NM_MODE:-scan} in
+        scan|wow)
+            if [[ ${PDX234_NM_MODE:-scan} == wow ]]; then
+                grep -q '  resume.patch$' "$work/inputs.sha256"
+                grep -aqF 'pdx234-wlan: station saved' "$work/NetworkManager"
+                install -m644 /dev/null "$x/nm-trial/wow-once"
+                if [[ ${PDX234_STA_AWAKE:-0} == 1 ]]; then
+                    install -m644 /dev/null "$x/nm-trial/awake-station"
+                fi
+            fi
+            grep -q '  scan.patch$' "$work/inputs.sha256"
+            grep -aqF 'pdx234-wlan: hint used' "$work/NetworkManager"
+            ;;
+        resume)
+            grep -q '  resume.patch$' "$work/inputs.sha256"
+            grep -aqF 'pdx234-wlan: station saved' "$work/NetworkManager"
+            install -m644 /dev/null "$x/nm-trial/retain-station"
+            ;;
+        *) exit 2 ;;
+    esac
+    install -m644 90-resume.conf "$u/NetworkManager.service.d/"
+)

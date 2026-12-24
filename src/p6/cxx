@@ -1,0 +1,9 @@
+#!/bin/bash
+# Use the same GCC 15 ARM C++ frontend as the local fingerprint sysroot.
+set -euo pipefail
+cross=${D:?source src/env}/candidate/fingerprint/cross/usr
+exec "$cross/bin/aarch64-linux-gnu-g++-15" \
+    -B "$cross/lib/gcc-cross/aarch64-linux-gnu/15/" \
+    -B /usr/lib/gcc-cross/aarch64-linux-gnu/15/ \
+    -B /usr/aarch64-linux-gnu/bin/ -B /usr/aarch64-linux-gnu/lib/ \
+    -isystem /usr/aarch64-linux-gnu/include "$@"

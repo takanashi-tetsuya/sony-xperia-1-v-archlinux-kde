@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+out=${PDX234_FP_OUT:-$X/build/p6}
+mkdir -p "$out"
+aarch64-linux-gnu-gcc --sysroot="$T/sysroot" -Wl,-rpath-link,"$T/sysroot/usr/lib" -Wall -Wextra -Werror -Wl,-z,now,-z,relro -fPIE -pie -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Os ../packages/xperia-fingerprint/authorize.c -lsystemd -lpam -o "$out"/xperia-authorize
+gcc -Wall -Wextra -Werror -O2 -idirafter "$T/sysroot/usr/include" ../packages/xperia-fingerprint/test-protocol.c -l:libsystemd.so.0 -l:libpam.so.0 -o "$out"/test-protocol
+"$out"/test-protocol
+/usr/bin/python3 -IB ../packages/xperia-fingerprint/test-flow.py
+bash p6/cc-dialog

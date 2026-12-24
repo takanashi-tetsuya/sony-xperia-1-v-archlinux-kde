@@ -1,0 +1,25 @@
+#!/bin/bash
+# Verify the camera payload against the compiled code and the local Qt client.
+set -euo pipefail
+source "$(dirname "$0")/../env"
+[[ $1 =~ ^[0-9]+$ ]]
+cam=$X/packages/xperia-camera
+for kind in clean dev test; do
+    base=$X/build/$kind$1/tree/7.3.7-pdx234-p0
+    x=$base/libexec
+    u=$base/systemd/system
+    [[ $(readlink "$u/braun.service") == /dev/null ]]
+    [[ ! -e $x/braun && ! -e $x/braunctl && ! -e $base/braun ]]
+    [[ -f $u/pdx234-session.service.wants/pdx234-cci.service ]]
+    bash "$X/src/release/verify-rust" "$1" "$kind"
+    cmp "$X/src/mobile/camera.py" "$x/mobile/camera.py"
+    cmp "$X/src/mobile/native.py" "$x/mobile/native.py"
+    cmp "$X/src/mobile/native.py" "$x/xperia-video/native.py"
+    cmp "$X/src/p4/movie.py" "$x/xperia-video/movie.py"
+    cmp "$X/src/p4/mic_route.py" "$x/xperia-video/mic_route.py"
+    cmp "$X/src/p4/LICENSE.md" "$x/xperia-video/LICENSE.md"
+    grep -Fq "/libexec/xperia-video/movie.py" "$base/plasma-data/applications/org.xperia.XperiaVideo.desktop"
+    if grep -REn 'org\.braun|org\.denialwm' "$x/mobile" "$x/xperia-video" --include='*.py'; then exit 1;fi
+    readelf -d "$x/xperia-camera" |grep 'NEEDED'|grep -F 'libcamera.so.0.7'
+    echo "$kind$1 camera payload verified"
+done

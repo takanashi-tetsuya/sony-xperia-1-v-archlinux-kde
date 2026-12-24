@@ -1,0 +1,39 @@
+#!/bin/bash
+set -euo pipefail
+source src/env
+[[ $1 =~ ^test1670[46-9]$ ]]
+base=$X/build/test15716
+dest=$X/build/$1
+work=$X/build/vmon
+here=$X/packages/xperia-audio/feedback
+bash src/flash check test15716
+echo "094adf1c8389ed68925a669388f3a8b6b2d7d942e77788fa56afd233a5549e9f  $base/boot.img" |sha256sum -c -
+variant=
+case "$1" in
+    test1670[5-9]) variant=vi ;;
+esac
+bash "$here/modules" "$variant"
+bash "$here/topology"
+mkdir -m700 "$dest"
+dd if="$base/boot.img" of="$dest/old.erofs" skip="$(stat -c %s "$base/prefix")B" bs=1M status=none
+fsck.erofs --extract="$dest/tree" "$dest/old.erofs"
+diff -qr --no-dereference "$base/tree" "$dest/tree"
+root=$dest/tree/7.3.7-pdx234-p0
+for mod in codecs/snd-soc-cs35l45 qcom/snd-soc-sc8280xp; do
+    target=$root/kernel/sound/soc/$mod.ko.zst
+    new=$work/$variant/${mod#*/}.ko.zst
+    for field in name vermagic depends; do
+        [[ $(modinfo -F "$field" "$target") == "$(modinfo -F "$field" "$new")" ]]
+    done
+    cp "$new" "$target"
+done
+cp "$work/feedback.bin" "$root/firmware/qcom/sm8550/Xperia-PDX234-tplg.bin"
+python3 -ISB "$here/assemble.py" "$root/libexec" "$variant"
+bash -n "$root/libexec/rotation-usb"
+kernel=$work/obj/arch/arm64/boot/Image
+echo "a608cff182db5cca40cd7ad1cd59ea8182603b0febe00ea300947dd0478d5538  $kernel" | sha256sum -c -
+python3 -B src/boot/pack.py "$D/candidate/modem/qms-full/rc2/boot.img" "$dest" "$kernel"
+(cd build && sha256sum "$1/boot.img" > "$1/boot.sha256")
+python3 -ISB tools/source-review/routes.py ../denial/pdx234/snapshot build/stock-local/kernel/source \
+    "$work/obj/feedback.dtb" "$work/feedback.bin" --boot "$dest/boot.img"
+bash src/flash check "$1"

@@ -1,0 +1,13 @@
+#!/bin/bash
+# The FastRPC device can predate the SSC QRTR server. Arch's proxy exits
+# successfully without a bus name if the initial probe sees no sensors.
+set -eu
+for i in {1..32}; do
+    if [[ -e /sys/class/misc/fastrpc-adsp ]] &&
+       timeout 2 qrtr-lookup | awk '$1==400 && $4==5 {ok=1} END{exit !ok}'; then
+        echo 'ADSP sensor service ready'
+        exit 0
+    fi
+    sleep .25
+done
+exit 1

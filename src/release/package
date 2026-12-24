@@ -1,0 +1,49 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+python3 -IB release/inputs.py --platform pacman
+work=$X/build/packaging
+mkdir -p "$work"/{repo,sandbox}
+if [[ -x $work/tools/usr/bin/makepkg ]]; then
+    export PATH="$work/tools/usr/bin:$PDX_INPUTS/pacman/usr/bin:$PATH"
+    export MAKEPKG_LIBRARY="$work/tools/usr/share/makepkg"
+    export LD_LIBRARY_PATH="$PDX_INPUTS/pacman/usr/lib/x86_64-linux-gnu"
+    export MAKEPKG_CONF="$work/tools/etc/makepkg.conf"
+    # makepkg also runs -Qi under fakeroot while producing .BUILDINFO.
+    export PACMAN="$work/pacman-sim"
+    printf '#!/bin/bash\nexec %q --config %q "$@"\n' \
+        "$PDX_INPUTS/pacman/usr/bin/pacman" "$X/build/pacman.conf" >"$PACMAN"
+    chmod 755 "$PACMAN"
+fi
+SOURCE_DATE_EPOCH=$(git log -1 --format=%ct -- release/{PKGBUILD,abi.lock,pdx234-upgrade-check,05-pdx234-abi.hook} ../packages/device-sony-pdx234)
+export SOURCE_DATE_EPOCH
+cp release/{PKGBUILD,abi.lock,pdx234-upgrade-check,05-pdx234-abi.hook} "$work/sandbox/"
+cd "$work/sandbox"
+makepkg --nodeps --noconfirm --force --config "${MAKEPKG_CONF:-/etc/makepkg.conf}"
+package=$(makepkg --packagelist --config "${MAKEPKG_CONF:-/etc/makepkg.conf}")
+install -m644 "$package" "$work/repo/"
+cd "$work/repo"
+repo-add pdx234.db.tar.gz "${package##*/}"
+pacman --config "$X/build/pacman.conf" -Qip "${package##*/}"
+printf '%s\n' "$PWD/${package##*/}" > "$work/last-package"
+"$work/sandbox/pkg/pdx234-upgrade-guard/usr/bin/pdx234-upgrade-check"     --installed "$X/build/payload/expected" --pending /dev/null
+
+# Build the device configuration separately. No public key or USB test
+# service belongs in this package.
+# makepkg records both directories in .BUILDINFO. Keep a stable path.
+exec 8>"$work/.device-build.lock"
+flock 8
+device=$work/device-makepkg
+mkdir "$device"
+save=$(mktemp -d "$work/device.XXXXXXXX")
+trap 'mv -T "$device" "$save/recipe"' EXIT
+cp "$X"/packages/device-sony-pdx234/* "$device/"
+cd "$device"
+makepkg --nodeps --noconfirm --config "${MAKEPKG_CONF:-/etc/makepkg.conf}"
+package=$(makepkg --packagelist --config "${MAKEPKG_CONF:-/etc/makepkg.conf}")
+[[ ${package##*/} == device-sony-pdx234-*-any.pkg.tar.* ]]
+install -m644 "$package" "$work/repo/"
+cd "$work/repo"
+repo-add pdx234.db.tar.gz "${package##*/}"
+printf '%s\n' "$PWD/${package##*/}" >"$work/last-device"

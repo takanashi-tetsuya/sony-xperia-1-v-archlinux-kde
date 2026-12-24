@@ -1,0 +1,2 @@
+ACTION=="add", SUBSYSTEM=="net", KERNEL=="wl*", TEST=="phy80211", RUN+="/usr/bin/python3 -IB /usr/lib/modules/@RELEASE@/platform/radio.py wifi $name"
+ACTION=="add", SUBSYSTEM=="bluetooth", ENV{DEVTYPE}=="host", KERNEL=="hci[0-9]*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="pdx234-bt@%k.service"

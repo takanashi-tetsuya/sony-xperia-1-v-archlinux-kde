@@ -1,0 +1,129 @@
+#!/usr/bin/bash
+# Called only via the pinned dev transport in a private mount namespace.
+set -Eeuo pipefail
+export PATH=/usr/bin LC_ALL=C
+umask 077
+trap 'echo "root-manager failed at line $LINENO"' ERR
+[[ $(id -u) == 0 && $(readlink /proc/self/ns/mnt) != "$(readlink /proc/1/ns/mnt)" ]]
+[[ $(tr -d '\0' </proc/device-tree/model) == 'Sony Xperia 1 V' ]]
+[[ $(findmnt -nro SOURCE /usr/lib/modules | xargs realpath -e) == "$(realpath -e /dev/disk/by-partlabel/boot_b)" ]]
+exec 9>/run/pdx234-migration.lock
+flock -n 9
+dir=/usr/lib/modules/$(uname -r)/migration
+root=$(findmnt -nro FSROOT /)
+echo "running $root"
+if [[ $1 == root-check ]]; then bash "$dir/display-summary";fi
+pkgs=(device-sony-pdx234 pdx234-hexagonrpc pdx234-keymint pdx234-upgrade-guard
+    pdx234-hardware fprintd libgusb libfprint zram-generator)
+if [[ $root == /arch-pdx234-pacman ]]; then
+    [[ $(< /etc/pdx234-pacman-v1) == committed-v1 ]]
+    if [[ $1 == modem-upgrade ]]; then
+        source "$dir/modem-upgrade"
+        exit 0
+    fi
+    [[ $1 == root-check ]]
+    pkgs+=(qrtr rmtfs tqftpserv)
+    pacman -Q "${pkgs[@]}"
+    pacman -Qk "${pkgs[@]}" >/dev/null
+    pacman -Dk >/dev/null
+    echo 'package checks OK'
+    (cd /usr/lib/pdx234-hardware; sha256sum --quiet -c sha256
+      while read -r _ file;do
+          [[ $file == *.LICENSE || $file == *.build ]] && continue
+          [[ $file -ef /usr/lib/modules/$(uname -r)/$file ]]
+      done <sha256)
+    echo 'hardware files selected'
+    pacman -Q |wc -l
+    for unit in rmtfs.service tqftpserv.service tqftpserv-stock.service hexagonrpcd@adsp.service goodix-secure-storage.service fprintd.service \
+        systemd-zram-setup@zram0.service pdx234-audio.service; do
+        echo "$unit $(systemctl show "$unit" -p ActiveState -p Result --value|xargs)"
+    done
+    for service in rmtfs tqftpserv; do
+        pid=$(systemctl show "$service.service" -p MainPID --value)
+        if [[ $pid =~ ^[1-9][0-9]*$ && /proc/$pid/exe -ef /usr/bin/$service ]] &&
+           grep -Eq '/usr/lib/libqrtr\.so\.1\.2$' "/proc/$pid/maps"; then
+            echo "$service running installed executable and libqrtr"
+        fi
+    done
+    for path in /usr/bin/hexagonrpcd /usr/lib/fprintd /usr/lib/security/pam_fprintd.so \
+        /usr/lib/systemd/system-generators/zram-generator /usr/lib/udev/rules.d/70-xperia.rules;do
+        pacman -Qo "$path"
+    done
+    exit 0
+fi
+[[ $root == /arch-pdx234 && $(findmnt -nro FSTYPE /) == ext4 ]]
+disk=$(realpath -e /dev/disk/by-partlabel/userdata)
+# Compare dev_t values. lsblk pads its human-readable MAJ:MIN column.
+[[ -b $disk && $(stat -c %d /) == "$(stat -c %r "$disk")" ]]
+work=/run/pdx234-offline
+mkdir -p "$work"
+mount -t ext4 -o rw "$disk" "$work"
+[[ $work/arch-pdx234 -ef / ]]
+copy=$work/arch-pdx234-pacman
+df -Pm / |awk 'NR==2{print "available MiB",$4}'
+if [[ $1 == root-check ]]; then
+    pacman -Q |wc -l
+    pacman -Q "${pkgs[@]}" 2>/dev/null || :
+    if [[ -e $copy ]]; then
+        echo 'candidate present'
+        for f in etc/pdx234-ready usr/lib/systemd/systemd var/lib/pacman/local/ALPM_DB_VERSION; do
+            if [[ -f "$copy/$f" ]]; then echo "copy has $f";fi
+        done
+        for f in copy-v1 prepared-v1 pacman-v1; do
+            if [[ -f $copy/etc/pdx234-$f ]];then echo "marker $f";fi
+        done
+    fi
+    journalctl -b -k -o cat -q --no-pager |grep -E '^phone-init: Arch (cold copy ready|copy failed)$' || :
+    exit 0
+fi
+[[ $1 == root-prepare || $1 == root-activate ]]
+[[ -d $copy && ! -L $copy && ! $copy -ef / && ! -L $copy/etc ]]
+[[ $(<"$copy/etc/pdx234-copy-v1") == cold-v1 && ! -e $copy/etc/pdx234-pacman-v1 ]]
+[[ ! -L $copy/etc/pdx234-pacman-v1 && ! -L $copy/etc/pdx234-prepared-v1 ]]
+if pgrep -u xperia -x kwin_wayland >/dev/null;then echo 'Already logged in';exit 1;fi
+timeout 8 mmcli -m any --voice-list-calls 2>&1 | grep -qi 'no calls'
+(cd "$dir";sha256sum --quiet -c packages.sha256)
+version=$(sha256sum "$dir/packages.sha256"|cut -d' ' -f1)
+check_state() {
+    for f in etc/{machine-id,passwd,shadow} var/lib/{fprint,phonewave-fingerprint,goodix-secure-storage,gatekeeper};do
+        [[ -e /$f ]] || continue
+        [[ -e $copy/$f ]]
+        if [[ -f /$f ]];then
+            a=$(sha256sum "/$f"); b=$(sha256sum "$copy/$f")
+            [[ ${a%% *} == "${b%% *}" ]]
+        fi
+    done
+}
+check_state
+case $1 in
+    root-prepare)
+        [[ ! -e $copy/etc/pdx234-prepared-v1 ]]
+        for d in run proc sys dev;do [[ -d $copy/$d && ! -L $copy/$d ]];done
+        mount --bind "$copy" "$copy"
+        mount -t tmpfs -o mode=0755 tmpfs "$copy/run"
+        mkdir "$copy/run/upgrade"
+        mount --bind "$dir" "$copy/run/upgrade"
+        mount --bind /dev "$copy/dev"
+        mount -t proc proc "$copy/proc"
+        mount -t sysfs -o ro sysfs "$copy/sys"
+        log=/run/pdx234-migration.log
+        if ! chroot "$copy" /usr/bin/bash /run/upgrade/apply 3>&1 >"$log" 2>&1;then
+            grep -E '^(error: (failed|could not|transaction|unresolvable|invalid|target|missing|package|conflicting|could|[a-z0-9-]+: dependency)|^/run/upgrade/apply: line [0-9]+:|^warning: (pdx234-|device-sony-|libfprint:|fprintd:)|:: (removing|installing)|migration-error|.*already exists in filesystem|.*: command not found|.*: No such file or directory)' "$log" |head -12 || :
+            exit 1
+        fi
+        check_state
+        sync -f "$copy"
+        printf '%s\n' "$version" >"$copy/etc/pdx234-prepared-v1"
+        sync -f "$copy"
+        echo 'prepared, not selected' ;;
+    root-activate)
+        [[ $(<"$copy/etc/pdx234-prepared-v1") == "$version" ]]
+        [[ ! -e $copy/var/lib/pacman/db.lck ]]
+        (cd "$copy/usr/lib/pdx234-hardware";sha256sum --quiet -c sha256)
+        tmp=$(mktemp "$copy/etc/.pdx234-select.XXXXXXXX")
+        printf 'committed-v1\n' >"$tmp"
+        sync -f "$copy"
+        mv -T "$tmp" "$copy/etc/pdx234-pacman-v1"
+        sync -f "$copy"
+        echo 'selected on next boot' ;;
+esac

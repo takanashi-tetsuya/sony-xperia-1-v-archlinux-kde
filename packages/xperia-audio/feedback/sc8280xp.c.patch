@@ -1,0 +1,31 @@
+--- a/sc8280xp.c
++++ b/sc8280xp.c
+@@ -266,6 +266,7 @@
+ 		channels->min = 1;
+ 		break;
+ 	case SENARY_MI2S_RX:
++	case SENARY_MI2S_TX:
+ 		if (sc8280xp_cs35l45_pair(rtd)) {
+ 			snd_mask_none(fmt);
+ 			snd_mask_set_format(fmt, SNDRV_PCM_FORMAT_S24_LE);
+@@ -321,7 +322,8 @@
+ 		if (ret && ret != -ENOTSUPP)
+ 			return ret;
+ 
+-		if (cpu_dai->id == SENARY_MI2S_RX && sc8280xp_cs35l45_pair(rtd)) {
++		if ((cpu_dai->id == SENARY_MI2S_RX || cpu_dai->id == SENARY_MI2S_TX) &&
++		    sc8280xp_cs35l45_pair(rtd)) {
+ 			/* Sony stereo pair shares two 32-bit slots at 48 kHz. */
+ 			struct snd_soc_dai *amp;
+ 			int i;
+@@ -331,7 +333,9 @@
+ 				ret = snd_soc_dai_set_fmt(amp, data->priv->codec_dai_fmt);
+ 				if (ret)
+ 					return ret;
+-				ret = snd_soc_dai_set_tdm_slot(amp, 0, 3, 2, 32);
++				ret = snd_soc_dai_set_tdm_slot(amp,
++						cpu_dai->id == SENARY_MI2S_TX ? BIT(i) : 0,
++						3, 2, 32);
+ 				if (ret)
+ 					return ret;
+ 			}

@@ -1,0 +1,8 @@
+[Unit]
+Description=Prepare Android OpenGL UI rendering on Xperia
+Before=droidloomd.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=xperia-graphics
+ExecStart=/usr/lib/modules/%v/libexec/prepare

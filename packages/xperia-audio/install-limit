@@ -1,0 +1,12 @@
+#!/bin/bash
+set -eu
+# Runtime only. A boot using another image must have no leftover unit.
+unit=pdx234-speaker-limit.service
+base=/run/systemd/user
+mkdir -p "$base/default.target.wants"
+ln -sfnT "/usr/lib/modules/$(uname -r)/libexec/$unit" "$base/$unit"
+ln -sfnT "../$unit" "$base/default.target.wants/$unit"
+# Use the Arch main file, local administrator and user overrides, and the
+# Xperia fragments. Do not merge generic vendor phone policy fragments.
+mkdir -p "$base/wireplumber.service.d"
+printf '%s\n' '[Service]' 'Environment=WIREPLUMBER_CONFIG_DIR=%E/wireplumber:/etc/xdg/wireplumber:/etc/wireplumber:/usr/lib/modules/%v/voice-policy/wireplumber' >"$base/wireplumber.service.d/90-xperia-voice.conf"

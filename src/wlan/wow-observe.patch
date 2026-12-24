@@ -1,0 +1,101 @@
+--- a/mhi.c
++++ b/mhi.c
+@@ -147,7 +147,9 @@
+ 	switch (cb) {
+ 	case MHI_CB_SYS_ERROR:
++		printk(KERN_DEBUG "pdx234-wow sys-error\n");
+ 		ath12k_warn(ab, "firmware crashed: MHI_CB_SYS_ERROR\n");
+ 		break;
+ 	case MHI_CB_EE_RDDM:
++		printk(KERN_DEBUG "pdx234-wow rddm\n");
+ 		if (ab_pci->mhi_pre_cb == MHI_CB_EE_RDDM) {
+ 			ath12k_dbg(ab, ATH12K_DBG_BOOT,
+@@ -159,4 +161,5 @@
+ 			set_bit(ATH12K_FLAG_CRASH_FLUSH, &ab->dev_flags);
+ 			set_bit(ATH12K_FLAG_RECOVERY, &ab->dev_flags);
++			printk(KERN_DEBUG "pdx234-wow reset-request\n");
+ 			queue_work(ab->workqueue_aux, &ab->reset_work);
+ 		}
+@@ -465,7 +468,9 @@
+ 	case ATH12K_MHI_SUSPEND:
+ 		ret = mhi_pm_suspend(ab_pci->mhi_ctrl);
++		printk(KERN_DEBUG "pdx234-wow mhi-suspend %d\n", ret);
+ 		break;
+ 	case ATH12K_MHI_RESUME:
+ 		ret = mhi_pm_resume(ab_pci->mhi_ctrl);
++		printk(KERN_DEBUG "pdx234-wow mhi-resume %d\n", ret);
+ 		break;
+ 	case ATH12K_MHI_TRIGGER_RDDM:
+--- a/qmi.c
++++ b/qmi.c
+@@ -4296,4 +4296,5 @@
+ 			break;
+ 		case ATH12K_QMI_EVENT_SERVER_EXIT:
++			printk(KERN_DEBUG "pdx234-wow server-exit\n");
+ 			set_bit(ATH12K_FLAG_CRASH_FLUSH, &ab->dev_flags);
+ 			break;
+@@ -4309,4 +4310,5 @@
+ 			break;
+ 		case ATH12K_QMI_EVENT_FW_READY:
++			printk(KERN_DEBUG "pdx234-wow fw-ready\n");
+ 			clear_bit(ATH12K_FLAG_QMI_FAIL, &ab->dev_flags);
+ 			if (test_bit(ATH12K_FLAG_QMI_FW_READY_COMPLETE, &ab->dev_flags)) {
+--- a/core.c
++++ b/core.c
+@@ -1742,4 +1742,5 @@
+ 	int ret, i;
+
++	printk(KERN_DEBUG "pdx234-wow restart-enter\n");
+ 	ret = ath12k_core_reconfigure_on_crash(ab);
+ 	if (ret) {
+@@ -1766,4 +1767,5 @@
+ 		for (i = 0; i < ag->num_hw; i++) {
+ 			ah = ath12k_ag_to_ah(ag, i);
++			printk(KERN_DEBUG "pdx234-wow mac-restart\n");
+ 			ieee80211_restart_hw(ah->hw);
+ 		}
+@@ -1783,4 +1785,5 @@
+ 	long time_left;
+
++	printk(KERN_DEBUG "pdx234-wow reset-enter\n");
+ 	if (!(test_bit(ATH12K_FLAG_QMI_FW_READY_COMPLETE, &ab->dev_flags))) {
+ 		ath12k_warn(ab, "ignore reset dev flags 0x%lx\n", ab->dev_flags);
+@@ -1829,7 +1832,9 @@
+
+ 	ath12k_coredump_collect(ab);
++	printk(KERN_DEBUG "pdx234-wow pre-lock\n");
+ 	ath12k_core_pre_reconfigure_recovery(ab);
+
+ 	ath12k_core_post_reconfigure_recovery(ab);
++	printk(KERN_DEBUG "pdx234-wow post-lock\n");
+
+ 	ath12k_dbg(ab, ATH12K_DBG_BOOT, "waiting recovery start...\n");
+--- a/wow.c
++++ b/wow.c
+@@ -958,4 +958,5 @@
+
+ 	ret = ath12k_hif_resume(ar->ab);
++	printk(KERN_DEBUG "pdx234-wow hif-return\n");
+ 	if (ret) {
+ 		ath12k_warn(ar->ab, "failed to resume hif: %d\n", ret);
+@@ -967,4 +968,5 @@
+
+ 	ret = ath12k_wow_wakeup(ar);
++	printk(KERN_DEBUG "pdx234-wow wakeup-return\n");
+ 	if (ret) {
+ 		ath12k_warn(ar->ab, "failed to wakeup from wow: %d\n", ret);
+@@ -978,4 +980,5 @@
+ 	}
+
++	printk(KERN_DEBUG "pdx234-wow filter-enter\n");
+ 	ret = ath12k_wow_clear_hw_filter(ar);
+ 	if (ret) {
+@@ -1000,4 +1003,8 @@
+
+ exit:
++	printk(KERN_DEBUG "pdx234-wow result %d %d %d %d\n", ret,
++	       test_bit(ATH12K_FLAG_CRASH_FLUSH, &ar->ab->dev_flags),
++	       test_bit(ATH12K_FLAG_RECOVERY, &ar->ab->dev_flags),
++	       READ_ONCE(ar->ab->is_reset));
+ 	/* A transport that is already flushing cannot start a new MAC.
+ 	 * Returning 1 would make mac80211 invoke drv_start() under the

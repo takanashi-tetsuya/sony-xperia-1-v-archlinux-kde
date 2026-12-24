@@ -1,0 +1,22 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+[[ $# == 2 && $1 =~ ^[1-9][0-9]*$ ]]
+rev=$(bash release/revision)
+dest=$X/build/rust/$1
+info=$dest/build-info
+[[ -f $info && ! -L $info ]]
+grep -Fxq "commit=$rev" "$info"
+for name in xperia-camera xperia-ims; do
+    grep -Fxq "$name.tree=$(git -C "$X" rev-parse "$rev:packages/$name")" "$info"
+    [[ -x $dest/$name && ! -L $dest/$name ]]
+    grep -Fxq "$name.sha256=$(sha256sum "$dest/$name"|cut -d' ' -f1)" "$info"
+done
+if [[ $2 != inputs ]];then
+    [[ $2 =~ ^(test|dev|clean)$ ]]
+    b=$X/build/$2$1/tree/7.3.7-pdx234-p0
+    cmp "$info" "$b/pdx234-rust"
+    cmp "$dest/xperia-ims" "$b/sony-radio/xperia-ims"
+    cmp "$dest/xperia-camera" "$b/libexec/xperia-camera"
+fi

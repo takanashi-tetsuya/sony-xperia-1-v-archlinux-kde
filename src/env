@@ -1,0 +1,7 @@
+# Local cache paths. The checkout and historical archives may live on different disks.
+export X=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+export D=${PDX_ARCHIVE_ROOT:-${X%/*}/denial}
+export PDX_INPUTS=${PDX_INPUTS:-$X/build/platform/inputs-v16}
+export B=$PDX_INPUTS/board T=$D/candidate/rotation
+export PDX_BOOT_TOOLS=${PDX_BOOT_TOOLS:-$D/../build_sukisu_20260920/host-tools}
+export PATH="$D/host/venv/bin:$D/host/root/usr/bin:$PDX_BOOT_TOOLS/bin:$PATH"

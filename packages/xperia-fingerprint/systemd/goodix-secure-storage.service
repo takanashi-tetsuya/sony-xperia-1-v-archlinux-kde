@@ -1,0 +1,24 @@
+[Unit]
+Description=Xperia QTEE protected storage and RPMB callbacks
+RequiresMountsFor=/run/persist
+Before=fprintd.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=root
+ExecStart=/usr/lib/modules/%v/libexec/egis-storage
+StateDirectory=goodix-secure-storage phonewave-fingerprint/templates
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=15
+TimeoutStopSec=5
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=-/run/persist/data
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

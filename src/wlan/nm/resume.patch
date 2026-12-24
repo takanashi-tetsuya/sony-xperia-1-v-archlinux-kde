@@ -1,0 +1,77 @@
+--- a/src/core/nm-manager.c
++++ b/src/core/nm-manager.c
+@@ -7320,6 +7320,47 @@
+     }
+ }
+
++/* Keep the snapshot on this activation only. Never log the peer address.
++ * Only the pdx234 development image installs the matching per-boot policy. */
++static gboolean
++pdx234_wlan_link(NMManager *self, NMDevice *device, gboolean before)
++{
++    NMManagerPrivate *priv = NM_MANAGER_GET_PRIVATE(self);
++    NMActRequest     *request = nm_device_get_act_request(device);
++    const char       *key = "pdx234-wowlan-peer";
++    NMEtherAddr       peer;
++    NMEtherAddr      *previous;
++    int               idx;
++    gboolean          same;
++
++    if (!request || nm_device_get_device_type(device) != NM_DEVICE_TYPE_WIFI)
++        return FALSE;
++
++    previous = g_object_steal_data(G_OBJECT(request), key);
++    idx = nm_device_get_ip_ifindex(device);
++    if (idx <= 0 || nm_device_get_state(device) != NM_DEVICE_STATE_ACTIVATED
++        || !nm_device_get_managed(device, FALSE)
++        || !g_file_test("/run/NetworkManager/conf.d/80-xperia-wlan.conf", G_FILE_TEST_IS_REGULAR)
++        || !nm_platform_link_is_connected(priv->platform, idx)
++        || nm_platform_wifi_get_mode(priv->platform, idx) != _NM_802_11_MODE_INFRA
++        || !nm_platform_wifi_get_station(priv->platform, idx, &peer, NULL, NULL)
++        || !nm_ether_addr_is_valid(&peer)) {
++        g_free(previous);
++        _LOGI(LOGD_SUSPEND, "pdx234-wlan: station unavailable");
++        return FALSE;
++    }
++
++    same = previous && nm_ether_addr_equal(previous, &peer);
++    g_free(previous);
++    if (before) {
++        g_object_set_data_full(G_OBJECT(request), key, nm_memdup(&peer, sizeof(peer)), g_free);
++        _LOGI(LOGD_SUSPEND, "pdx234-wlan: station saved");
++        return FALSE;
++    }
++    _LOGI(LOGD_SUSPEND, "pdx234-wlan: station %s", same ? "retained" : "changed");
++    return same;
++}
++
+ static void
+ do_sleep_wake(NMManager *self, gboolean sleeping_changed)
+ {
+@@ -7351,5 +7392,6 @@
+             /* Wake-on-LAN devices will be taken down post-suspend rather than pre- */
+             if (suspending && device_is_wake_on_lan(priv->platform, device)) {
++                pdx234_wlan_link(self, device, TRUE);
+                 _LOGD(LOGD_SUSPEND,
+                       "sleep: device %s has wake-on-lan, skipping",
+                       nm_device_get_ip_iface(device));
+@@ -7373,11 +7415,18 @@
+                 /* Belatedly take down Wake-on-LAN devices; ideally we wouldn't have to do this
+                  * but for now it's the only way to make sure we re-check their connectivity.
+                  */
+-                if (device_is_wake_on_lan(priv->platform, device))
++                if (device_is_wake_on_lan(priv->platform, device)) {
++                    if (pdx234_wlan_link(self, device, FALSE)) {
++                        /* Revalidate dynamic IP configuration without tearing down
++                         * the supplicant association. Leave rfkill handling intact. */
++                        nm_device_update_dynamic_ip_setup(device, "wake up");
++                        continue;
++                    }
+                     nm_device_set_unmanaged_by_flags(device,
+                                                      NM_UNMANAGED_MANAGER_DISABLED,
+                                                      NM_UNMAN_FLAG_OP_SET_UNMANAGED,
+                                                      NM_DEVICE_STATE_REASON_SLEEPING);
++                }
+
+                 /* Check if the device is unmanaged but the state transition is still pending.
+                  * If so, change state now so that later we re-manage the device forcing a

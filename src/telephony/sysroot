@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../../build"
+mkdir -p mm/root
+for pkg in qt6-base qt6-declarative qt6-multimedia qt6-svg qt6-wayland qt6-5compat kpeople libphonenumber callaudiod kconfig kcoreaddons kdeclarative ki18n kcontacts kcrash kdbusaddons kio knotifications kwindowsystem modemmanager-qt libmm-glib libqmi libqrtr-glib glib2 glibc libstdc++ protobuf abseil-cpp kservice kjobwidgets kiconthemes kguiaddons kitemmodels kwidgetsaddons kconfigwidgets kioclient kxmlgui kirigami kpackage kcompletion;do
+    files=(pkgs/"$pkg"-[0-9]*.xz mm/pkgs/"$pkg"-[0-9]*.xz)
+    for f in "${files[@]}"; do
+        [[ -f "$f" ]] || continue
+        tar -xf "$f" -C mm/root --exclude='usr/share/*' --exclude='usr/lib/getconf' --exclude='usr/lib/qt6/*' usr
+        break
+    done
+done

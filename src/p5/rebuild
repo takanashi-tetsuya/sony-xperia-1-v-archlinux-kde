@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+[[ $# == 1 && $1 =~ ^[0-9]+$ ]]
+for script in p5/{bundle,test-ucm,verify} overlay telephony/bundle "$X/packages/xperia-audio/install-limit";do bash -n "$script";done
+/usr/bin/python3 -IB "$X/packages/xperia-audio/test_calibration.py"
+/usr/bin/python3 -IB telephony/test-route.py
+/usr/bin/python3 -IB telephony/test-speaker.py
+/usr/bin/python3 -IB testing/voice-state.py
+bash p4/rebuild "$1"
+bash p5/verify "$1"
+/usr/bin/python3 -IB telephony/test-callaudio-bus.py "dev$1"

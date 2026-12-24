@@ -1,0 +1,15 @@
+  vi-quiet-1|vi-quiet-2|vi-tone-1|vi-tone-2)
+    here=/usr/lib/modules/$(uname -r)/libexec
+    systemctl is-active --quiet pdx234-audio
+    ! pgrep -u xperia -x kwin_wayland >/dev/null || exit 1
+    timeout 8 mmcli -m any --voice-list-calls 2>&1 |grep -qi 'no calls' || exit 1
+    side=${SSH_ORIGINAL_COMMAND##*-}
+    mode=${SSH_ORIGINAL_COMMAND#vi-}
+    mode=${mode%-*}
+    [[ $mode == quiet || -f /run/vi-quiet-$side/passed ]] || exit 1
+    exec 9>/run/vi-measure.lock
+    flock -n 9
+    mkdir "/run/$SSH_ORIGINAL_COMMAND"
+    ulimit -c 0
+    timeout -k 4 24 python3 -ISBu "$here/vmon-test.py" "$mode" "$side"
+    touch "/run/$SSH_ORIGINAL_COMMAND/passed" ;;

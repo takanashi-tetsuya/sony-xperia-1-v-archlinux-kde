@@ -1,0 +1,28 @@
+#!/bin/bash
+# Private, opt-in s2idle experiment. Do not modify the kernel checkout.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LOCALVERSION=-pdx234-p0
+export KBUILD_BUILD_USER=builder KBUILD_BUILD_HOST=pdx234 KBUILD_BUILD_VERSION=1 LC_ALL=C
+out=$X/build/stock-local/kernel
+tree=$(realpath "$out/source")
+[[ $(git -C "$tree" rev-parse --short=9 HEAD) == a9bd7410e ]]
+echo "6ff4d68247ea85ae7c28ec715a77a7df1545854394d5258409b6c3223a0dd012  $out/Module.symvers" | sha256sum --quiet -c -
+dir=$(mktemp -d "$X/build/pm/mhi.XXXXXXXX")
+echo "$dir"
+path=drivers/bus/mhi
+git -C "$tree" archive "HEAD:$path" host common.h |tar xf - -C "$dir"
+patch --fuzz=0 -p1 -d "$dir" <wlan/mhi-ready.patch
+make -C "$out" M="$dir/host" -j6 mhi.ko
+module="$dir/host/mhi.ko"
+aarch64-linux-gnu-strip --strip-debug "$module"
+old="$out/$path/host/mhi.ko"
+for field in name vermagic depends alias firmware; do
+    diff -u <(modinfo -F "$field" "$old"|sort) <(modinfo -F "$field" "$module"|sort)
+done
+diff -u <(modprobe --show-exports "$old" |sort) <(modprobe --show-exports "$module" |sort)
+grep -aqF 'pdx234-wlan phase mhi-ready' "$module"
+zstd -q -12 -T2 "$module"
+install -m644 "$module.zst" "$X/build/pm/mhi.ko.zst"
+sha256sum wlan/{mhi-ready.patch,build-mhi} "$X/build/pm/mhi.ko.zst" > "$X/build/pm/mhi.sha256"

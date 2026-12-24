@@ -1,0 +1,18 @@
+#!/bin/bash
+# Run with a prepared Arch/KDE telephony sysroot. No phone access.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source ./env
+if [[ ! -d "$X/build/spacebar" ]];then
+    git clone --depth 1 -b v6.8.4 https://github.com/KDE/spacebar.git "$X/build/spacebar"
+fi
+bash p2/compile
+/usr/bin/python3 -IB p2/test-data.py
+/usr/bin/python3 -IB telephony/test-route.py
+/usr/bin/python3 -IB testing/voice-state.py
+bash -n p2/check
+bash -n p2/bundle
+if [[ $# == 1 ]];then
+    bash testing/paired-build "$1"
+    /usr/bin/python3 -IB telephony/test-policy.py "clean$1"
+fi
