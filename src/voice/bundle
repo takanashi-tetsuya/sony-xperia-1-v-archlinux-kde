@@ -18,3 +18,4 @@ If.CallReady {
 UCM
 install -m644 "$src/voice/route.py" "$x/mobile/"
 install -m644 "$src/voice/agent.py" "$x/mobile/"
+install -m644 "$src/voice/callvolume.py" "$x/mobile/"

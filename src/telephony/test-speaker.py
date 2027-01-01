@@ -52,6 +52,9 @@ class Speaker(unittest.TestCase):
         a.state='idle'
         a.keys=set()
         a.volume=2
+        a.levels=agent.callvolume.DEFAULTS.copy()
+        a.silent=False
+        a.settings=a.bridge=None
         a.muted=False
         a.route=route.Route()
         a.Changed=Mock()
@@ -70,7 +73,7 @@ class Speaker(unittest.TestCase):
         for s in 'LR':
             on=speaker or (expected=='receiver' and s=='L')
             self.assertEqual(self.m(s+' AMP Enable Switch'),'on' if on else 'off')
-            self.assertEqual(self.m(s+' Digital PCM Volume'),'377' if on else '0')
+            self.assertEqual(self.m(s+' Digital PCM Volume'),str(route.Route.pcm(self.a.volume)) if on else '0')
         self.assertEqual(self.m('Voice Call Switch'),'on' if expected else 'off')
         if not expected:
             self.assertTrue(self.m.profile.startswith('HiFi'))
@@ -83,9 +86,9 @@ class Speaker(unittest.TestCase):
         self.assertTrue(self.b.EnableSpeaker(True))
         self.output('speaker')
         self.assertEqual(self.m('L Analog PCM Volume'),'3')
-        self.assertEqual(self.m('Voice Call Volume'),'4')
+        self.assertEqual(self.m('Voice Call Volume'),'7')
         self.assertEqual(self.m('VA DMIC MUX0'),'0')
-        self.assertFalse(any(k.startswith('VA ') or k.startswith('Voice Call') for k,v in self.m.writes))
+        self.assertFalse(any(k.startswith('VA ') or k=='Voice Call Switch' for k,v in self.m.writes))
         self.m.writes.clear()
         self.assertTrue(self.b.EnableSpeaker(True))
         self.assertFalse(self.m.writes)
@@ -109,14 +112,60 @@ class Speaker(unittest.TestCase):
         self.m.v['R DSP1 Protection cd CSPL_ERRORNO']='0,0,0,1'
         self.assertFalse(self.b.EnableSpeaker(True))
         self.output('receiver')
-        self.assertNotIn(('R Digital PCM Volume',377),self.m.writes)
+        self.assertFalse(any(k=='R Digital PCM Volume' and v for k,v in self.m.writes))
     def test_partial_write(self):
         self.phase()
         def fail(k,v):
-            if (k,v)==('R Digital PCM Volume',377):raise RuntimeError('write rejected')
+            if k=='R Digital PCM Volume' and v:raise RuntimeError('write rejected')
         self.m.hook=fail
         self.assertFalse(self.b.EnableSpeaker(True))
         self.output('receiver')
+        self.assertEqual(self.m('L Digital PCM Volume'),'305')
+        self.assertEqual(self.a.volume,2)
+
+    def test_separate_levels(self):
+        self.phase()
+        self.a.output_change(1,False)
+        self.assertTrue(self.b.EnableSpeaker(True))
+        self.assertEqual(self.m('R Digital PCM Volume'),'341')
+        self.a.output_change(6,False)
+        self.assertTrue(self.b.EnableSpeaker(False))
+        self.assertEqual(self.m('L Digital PCM Volume'),'281')
+        self.phase('terminated')
+        self.phase(idx=8)
+        self.assertEqual(self.m('L Digital PCM Volume'),'281')
+        self.assertTrue(self.b.EnableSpeaker(True))
+        self.assertEqual(self.m('R Digital PCM Volume'),'365')
+        self.assertEqual(self.a.Status(),('active',6,False))
+
+    def test_silence_is_not_mic_mute(self):
+        self.phase()
+        self.a.output_change(2,True)
+        self.assertTrue(self.b.EnableSpeaker(True))
+        self.assertEqual(self.m('VA DMIC MUX0'),'2')
+        self.b.MuteMic(True)
+        for side in 'LR':
+            self.assertEqual(self.m(side+' Digital PCM Volume'),'0')
+        self.a.output_change(0,False)
+        self.output('speaker')
+        self.assertEqual(self.m('L Digital PCM Volume'),'257')
+        self.assertEqual(self.m('VA DMIC MUX0'),'0')
+
+    def test_lost_protection_before_unmute(self):
+        self.phase()
+        self.assertTrue(self.b.EnableSpeaker(True))
+        self.a.output_change(4,True)
+        self.m.v['R DSP1 Protection cd CSPL_ERRORNO']='0,0,0,1'
+        self.a.output_change(5,False)
+        self.output(None)
+        self.assertEqual(self.a.state,'error')
+
+    def test_stale_event(self):
+        self.phase()
+        self.calls.clear()
+        self.m.writes.clear()
+        self.a.output_change(7,False)
+        self.assertEqual(self.m.writes,[])
     def test_fallback_fault(self):
         self.phase()
         for s in 'LR':self.m.v[s+' DSP1 Protection cd CAL_SET_STATUS']='0,0,0,0'
@@ -128,8 +177,28 @@ class Speaker(unittest.TestCase):
             if (k,v)==('R AMP Enable Switch',1):self.calls.clear()
         self.m.hook=end
         self.assertFalse(self.b.EnableSpeaker(True))
-        self.assertNotIn(('R Digital PCM Volume',377),self.m.writes)
+        self.assertFalse(any(k=='R Digital PCM Volume' and v for k,v in self.m.writes))
         self.output(None)
+    def test_no_live_dsp_writes(self):
+        self.phase()
+        self.assertLess(self.m.writes.index(('Voice Call Volume',7)),
+                        self.m.writes.index(('Voice Call Switch',1)))
+        self.m.writes.clear()
+        for speaker in (False,True,False):
+            self.assertTrue(self.b.EnableSpeaker(speaker))
+            for level in (1,2,3,4,5,6,7,6,5,6,7,0):
+                start=len(self.m.writes)
+                self.a.output_change(level,False)
+                pcm=(257,281,305,329,341,353,365,377)[level]
+                self.assertEqual(self.m.writes[start:],
+                    [(s+' Digital PCM Volume',pcm) for s in ('LR' if speaker else 'L')])
+        self.assertFalse(any(k.startswith('Voice Call') for k,v in self.m.writes))
+    def test_bad_dsp_readback(self):
+        self.phase()
+        self.m.v['Voice Call Volume']='1'
+        self.a.output_change(6,False)
+        self.output(None)
+        self.assertEqual(self.a.state,'error')
     def test_jack(self):
         self.phase()
         self.assertTrue(self.b.EnableSpeaker(True))

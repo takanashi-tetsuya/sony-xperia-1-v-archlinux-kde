@@ -1,0 +1,22 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Run a local Pulse protocol test without touching the desktop's audio server.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+umask 077
+d=$(mktemp -d)
+export HOME="$d" XDG_RUNTIME_DIR="$d" PULSE_SERVER="unix:$d/pulse/native" PIPEWIRE_RUNTIME_DIR="$d"
+unset PIPEWIRE_REMOTE PULSE_SINK PULSE_SOURCE DBUS_SESSION_BUS_ADDRESS
+pipewire >"$d/pwlog" 2>&1 & pw=$!
+pipewire-pulse >"$d/palog" 2>&1 & pa=$!
+cleanup() {
+    kill "$pa" "$pw" 2>/dev/null || true
+    wait || true
+    rm -rf -- "$d"
+}
+trap cleanup EXIT
+for i in {1..50}; do
+    if [ -S "$d/pulse/native" ] && timeout 2 pactl info >/dev/null 2>&1; then break; fi
+    sleep .1
+done
+/usr/bin/python3 -IB "$here/test-pulse-voice.py" || { tail -n 4 "$d/pwlog" "$d/palog"; exit 1; }

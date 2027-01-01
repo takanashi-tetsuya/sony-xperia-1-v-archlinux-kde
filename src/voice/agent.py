@@ -3,6 +3,7 @@ from pathlib import Path
 import signal, sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from route import Route, calls, ctl, check, MM
+import callvolume
 import dbus, dbus.service
 from gi.repository import GLib
 from dbus.mainloop.glib import DBusGMainLoop
@@ -21,7 +22,11 @@ class Agent(dbus.service.Object):
         super().__init__(session,PATH)
         self.route=Route()
         self.state='idle'
-        self.volume=2
+        self.levels=callvolume.DEFAULTS.copy()
+        self.volume=self.levels['receiver']
+        self.silent=False
+        self.bridge=None
+        self.settings=None
         self.muted=False
         self.keys=set()
 
@@ -34,6 +39,8 @@ class Agent(dbus.service.Object):
 
     def publish(self,state):
         self.state=state
+        if state!='active' and self.bridge:
+            self.bridge.stop()
         self.Changed(*self.Status())
         self.audio.notify()
         print('XperiaVoice',state,flush=True)
@@ -42,13 +49,41 @@ class Agent(dbus.service.Object):
     def Set(self,volume,muted):
         check(self.state=='active' and 0<=volume<=7,'no active route')
         check(any(r[3] in LIVE for r in calls()),'call ended')
-        try:self.route.adjust(int(volume),bool(muted))
+        try:self.route.adjust(int(volume),bool(muted),audible=not self.silent)
         except Exception:
             self.close()
             self.publish('error')
             raise
-        self.volume,self.muted=int(volume),bool(muted)
+        self.muted=bool(muted)
+        if self.volume != volume:
+            self.remember(int(volume))
+            if self.bridge:
+                self.bridge.sync()
         self.publish('active')
+
+    def remember(self, level):
+        self.volume = level
+        self.levels['speaker' if self.route.speaker else 'receiver'] = level
+        if self.settings:
+            callvolume.save(self.settings, self.levels)
+
+    def output_change(self, level, silent):
+        if self.state != 'active':
+            return
+        try:
+            if not any((int(idx),str(direction)) in self.keys and state in LIVE
+                       for idx,_,direction,state in calls()):
+                return
+            self.route.playback(level, silent, self.silent)
+        except Exception:
+            self.close()
+            self.publish('error')
+            return
+        self.silent = silent
+        if level != self.volume:
+            self.remember(level)
+        self.Changed(*self.Status())
+        print('XperiaVoice playback', self.volume, int(silent), flush=True)
 
     def speaker(self,enable):
         keys=self.keys.copy()
@@ -58,7 +93,10 @@ class Agent(dbus.service.Object):
         if self.state!='active' or not keys:return False
         try:
             if enable and not self.route.speaker and not live():return False
-            self.route.set_speaker(bool(enable),live)
+            changed = self.route.speaker != bool(enable)
+            target = self.levels['speaker' if enable else 'receiver']
+            self.route.set_speaker(bool(enable), live, level=target,
+                                   receiver_level=self.levels['receiver'], audible=not self.silent)
         except Exception as exc:
             print('XperiaVoice output rejected',type(exc).__name__,
                   str(exc) if type(exc) is RuntimeError else '',flush=True)
@@ -66,11 +104,20 @@ class Agent(dbus.service.Object):
                 self.publish('error')
             else:self.audio.notify()
             return False
+        if changed:
+            self.volume = target
+            self.Changed(*self.Status())
+            if self.bridge:
+                self.bridge.sync()
         self.audio.notify()
         print('XperiaVoice output', 'speaker' if self.route.speaker else 'receiver',flush=True)
         return True
 
     def close(self):
+        if self.bridge:
+            self.bridge.stop()
+        self.silent=False
+        self.volume=self.levels['receiver']
         try:
             self.route.stop()
         except Exception as exc:
@@ -101,12 +148,19 @@ class Agent(dbus.service.Object):
                 else:
                     self.route.adjust(self.volume,False)
                     self.publish('active')
+                    if self.bridge:
+                        self.bridge.start()
             except Exception as exc:
                 print('XperiaVoice start',type(exc).__name__,str(exc) if type(exc) is RuntimeError else '',flush=True)
                 self.close()
                 self.publish('error')
         else:
             self.keys=keys
+            if self.state=='active' and self.bridge:
+                if not self.bridge.process:
+                    self.bridge.start()
+                elif self.bridge.index is None:
+                    self.bridge.refresh()
             if self.state=='active' and self.route.speaker:
                 # Do not carry hands-free into a held call or wired insertion.
                 try: wired=ctl('Headphone Jack')!='off'
@@ -186,6 +240,10 @@ if __name__=='__main__':
     loop=GLib.MainLoop()
     system=dbus.SystemBus()
     agent=Agent(dbus.SessionBus())
+    agent.settings=callvolume.preferences()
+    agent.levels=callvolume.load(agent.settings)
+    agent.volume=agent.levels['receiver']
+    agent.bridge=callvolume.Bridge(agent)
     agent.audio=Audio(dbus.SessionBus(),agent)
     def changed(iface,props,invalid):
         if iface==MM+'.Call' or (iface==MM+'.Modem.Voice' and 'Calls' in props):

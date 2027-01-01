@@ -77,8 +77,16 @@ def status():
     print('call states',[str(c[3]) for c in calls()])
 
 class Route:
-    # Keep the already validated call attenuation, below media's 409.
+    # VCPM CAL_KEYS reconfiguration can interrupt speech. Select the tested
+    # maximum once before starting the graph, with both amplifiers muted.
+    CALL_DSP=7
     CALL_PCM=377
+    ATTENUATION_DB=(30,24,18,12,9,6,3,0)
+
+    @classmethod
+    def pcm(cls,level):
+        check(0 <= level <= 7,'invalid volume')
+        return cls.CALL_PCM - 4*cls.ATTENUATION_DB[level]
 
     def __init__(self):
         self.previous=None
@@ -127,15 +135,33 @@ class Route:
             self._protect(side)
         check(ctl('Headphone Jack')=='off','wired route')
 
-    def _unmute(self,speaker):
+    def _unmute(self,speaker,level):
+        target = self.pcm(level)
         check(Path('/run/pdx234-speaker-ready').is_file(),'speaker calibration lost')
         check(ctl('Voice Call Switch')=='on' and ctl('Headphone Jack')=='off','output changed')
+        check(ctl('Voice Call Volume')==str(self.CALL_DSP),'unexpected DSP level')
         for side in ('LR' if speaker else 'L'):
-            ctl(side+' Digital PCM Volume',self.CALL_PCM)
-            check(ctl(side+' Digital PCM Volume')==str(self.CALL_PCM),'output gain')
+            ctl(side+' Digital PCM Volume',target)
+        for side in ('LR' if speaker else 'L'):
+            check(ctl(side+' Digital PCM Volume')==str(target),'output gain')
 
-    def _switch(self,speaker,live,audible):
-        # Keep Voice Call DSP, the VA capture muxes and the user's call volume intact.
+    def playback(self, level, silent, was_silent):
+        """Change downlink only. Leave the microphone and amplifier gain alone."""
+        check(self.ready and ctl('Voice Call Switch') == 'on', 'inactive DSP')
+        check(ctl('Headphone Jack') == 'off', 'wired route')
+        self._outputs(self.speaker)
+        if silent:
+            for side in 'LR':
+                ctl(side+' Digital PCM Volume', 0)
+                check(ctl(side+' Digital PCM Volume') == '0', 'mute failed')
+        else:
+            if was_silent:
+                for side in ('LR' if self.speaker else 'L'):
+                    self._protect(side)
+            self._unmute(self.speaker,level)
+
+    def _switch(self,speaker,live,audible,level):
+        # Keep the DSP graph and VA muxes intact during route changes.
         self._quiet()
         check(ctl('Voice Call Switch')=='on' and ctl('Headphone Jack')=='off','output lost')
         if speaker:
@@ -148,12 +174,12 @@ class Route:
             ctl('L Amplifier Mode','RCV')
         self._enable(speaker)
         check(live(),'call changed')
-        if audible:self._unmute(speaker)
+        if audible:self._unmute(speaker,level)
         check(ctl('Headphone Jack')=='off' and live(),'output changed')
         self.speaker=speaker
         self.ready=True
 
-    def set_speaker(self,speaker,live,*,audible=True):
+    def set_speaker(self,speaker,live,*,level,receiver_level,audible=True):
         check(self.ready and self.previous and self.gain is not None,'inactive')
         try:
             check(ctl('Voice Call Switch')=='on' and live(),'inactive DSP')
@@ -161,14 +187,14 @@ class Route:
             if speaker==self.speaker:
                 self._outputs(speaker)
                 return
-            self._switch(speaker,live,audible)
+            self._switch(speaker,live,audible,level)
         except Exception:
             # Never leave a failed switch in loudspeaker mode. Restore the
             # receiver only after a fresh protection and call check.
             self.ready=False
             try:
                 if speaker and live() and ctl('Headphone Jack')=='off':
-                    self._switch(False,live,audible)
+                    self._switch(False,live,audible,receiver_level)
             finally:
                 if not self.ready:self.stop()
             raise
@@ -189,7 +215,9 @@ class Route:
         self.gain=int(ctl('L Analog PCM Volume'))
         ctl('L Amplifier Mode','RCV')
         check(ctl('L Amplifier Mode')=='1','receiver mode')
-        ctl('Voice Call Volume',1)
+        check(all(ctl(side+' AMP Enable Switch')=='off' for side in 'LR'),'amp still active')
+        ctl('Voice Call Volume',self.CALL_DSP)
+        check(ctl('Voice Call Volume')==str(self.CALL_DSP),'DSP level')
         for _ in range(16):
             if all(Path('/proc/asound/card0',p,'sub0/status').read_text().strip()=='closed'
                    for p in ('pcm0p','pcm2c')):break
@@ -210,9 +238,7 @@ class Route:
             want='0' if muted else '2'
             if ctl(key)!=want:ctl(key,'ZERO' if muted else 'DMIC1')
             check(ctl(key)==want,'mic routing')
-        ctl('Voice Call Volume',level)
-        check(ctl('Voice Call Volume')==str(level),'level')
-        if audible:self._unmute(self.speaker)
+        if audible:self._unmute(self.speaker,level)
 
     def stop(self):
         if not self.previous:return

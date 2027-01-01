@@ -20,10 +20,15 @@ if sys.argv[1:]==['agent']:
     # Use the real agent loop and a zero-hardware backend. No access to ALSA.
     import runpy
     class FakeRoute:
+        speaker=False
         def start(self): print('start',flush=True)
         def stop(self): print('stop',flush=True)
         def adjust(self,*a): print('adjust',flush=True)
     route.Route=FakeRoute
+    import callvolume
+    from unittest.mock import Mock
+    callvolume.load=lambda _: callvolume.DEFAULTS.copy()
+    callvolume.Bridge=lambda _: Mock()
     runpy.run_path(agent.__file__,run_name='__main__')
     sys.exit(0)
 
